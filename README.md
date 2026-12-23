@@ -3,9 +3,10 @@
 Standalone Numou capability for campaign-based crowdsourcing, task participation, evidence submission, review, and reward eligibility.
 
 ## Core/Foundation reuse
-- Use Numou Core's numou-foundation-application ExecutionContextProvider for trusted tenant, actor, correlation, trace, locale, and time-zone context. Do not introduce a Crowdsource-local TenantContext.
-- Use the canonical Foundation TenantId rather than defining a Crowdsource-specific tenant identifier. Current repository contracts serialize it as its canonical string form at persistence boundaries; domain typing can be migrated independently.
+- Use Numou Core's numou-foundation-application ExecutionContextProvider for trusted tenant and execution metadata. Do not introduce a Crowdsource-local TenantContext.
+- Use Foundation's canonical TenantId throughout domain aggregates, application use cases, repository contracts, and integration ports. Serialize it only at external/persistence boundaries.
 - Keep the static numou-foundation-adapter TenantContext at legacy/infrastructure edges only; application services depend on ExecutionContextProvider.
+- Crowdsource repositories currently accept explicit TenantId parameters and must enforce tenant predicates. Foundation's TenantScopedRepository is designed for AggregateRoot/TenantAware entities with execution-context-scoped lookups; do not force the current immutable record aggregates into that inheritance model merely to reuse the interface.
 - Prefer Core's Foundation transaction, event, reliability, idempotency, and outbox contracts where their semantics fit. Do not create synchronous aliases for reactive Core contracts; adapt use cases and adapters deliberately.
 
 ## Ownership boundaries
@@ -16,7 +17,7 @@ Standalone Numou capability for campaign-based crowdsourcing, task participation
 - Project/Workforce may provide task execution or skills context through ports. Gamelan may orchestrate long-running workflows; domain invariants remain synchronous and testable here.
 
 ## Initial domain
-CrowdCampaign models tenant-owned campaign lifecycle; CrowdTask models bounded work, capacity, time window, and reward-policy reference; CrowdSubmission stores participant responses and Document references with explicit review state. All aggregates carry tenantId. Application adapters must derive tenant scope from the canonical execution context; cross-tenant lookups behave as not-found.
+CrowdCampaign models tenant-owned campaign lifecycle; CrowdTask models bounded work, capacity, time window, and reward-policy reference; CrowdSubmission stores participant responses and Document references with explicit review state. All tenant ownership uses Foundation TenantId. Application adapters must derive tenant scope from the canonical execution context; cross-tenant lookups behave as not-found.
 
 ## Implemented workflow foundation
 - CrowdTaskAssignment models capacity-consuming claims and claim/submission/completion/release/expiry states.
@@ -26,11 +27,11 @@ CrowdCampaign models tenant-owned campaign lifecycle; CrowdTask models bounded w
 
 ## Adapter contracts that must be honored
 - claimAtomically must lock or atomically update the task capacity counter, enforce active-assignment uniqueness, and persist idempotency keys. A count-then-insert implementation is not safe under concurrency.
-- All repository operations must include tenant predicates. Missing cross-tenant records must appear as not found.
+- All repository operations must include typed tenant predicates. Missing cross-tenant records must appear as not found.
 - Reward eligibility outbox records must be versioned, deduplicated by submission ID, and written in the same transaction as approval.
 
 ## Next slices
-1. Align domain and persistence tenant fields to Foundation's typed TenantId, and migrate the application boundary to Core's reactive UnitOfWork.
+1. Migrate application use cases and persistence adapters to Core's reactive UnitOfWork semantics.
 2. PostgreSQL persistence, migrations, constraints, optimistic locking, and canonical reliability outbox/idempotency integration.
 3. Resubmission after revision, assignment expiry/release workers, and dispute/appeal lifecycle.
 4. Integration tests for tenant isolation, capacity races, duplicate requests, review replay, and reward handoff recovery.
