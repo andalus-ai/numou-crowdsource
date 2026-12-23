@@ -12,7 +12,18 @@ Standalone Numou capability for campaign-based crowdsourcing, task participation
 ## Initial domain
 CrowdCampaign models tenant-owned campaign lifecycle; CrowdTask models bounded work, capacity, time window, and reward-policy reference; CrowdSubmission stores participant responses and Document references with explicit review state. All aggregates carry tenantId. Application adapters must derive tenant scope from trusted request context; cross-tenant lookups behave as not-found.
 
+## Implemented workflow foundation
+- `CrowdTaskAssignment` models capacity-consuming claims and claim/submission/completion/release/expiry states.
+- `TaskParticipationApplicationService` resolves tenant and participant from trusted context and delegates capacity-safe, idempotent claiming to `AssignmentRepository.claimAtomically`.
+- `SubmissionApplicationService` accepts evidence references, enforces assignment ownership, supports reviewer decisions from trusted reviewer context, and appends approved reward eligibility through a transactional outbox port.
+- `TransactionBoundary` requires submission, assignment, and reward-outbox writes to commit or roll back together.
+
+## Adapter contracts that must be honored
+- `claimAtomically` must lock or atomically update the task capacity counter, enforce active-assignment uniqueness, and persist idempotency keys. A count-then-insert implementation is not safe under concurrency.
+- All repository operations must include tenant predicates. Missing cross-tenant records must appear as not found.
+- Reward eligibility outbox records must be versioned, deduplicated by submission ID, and written in the same transaction as approval.
+
 ## Next slices
-1. Task participation/assignment, submission, review, and idempotent reward-eligibility events.
-2. PostgreSQL persistence, migrations, tenant-scoped constraints, optimistic concurrency, and transactional outbox.
+1. PostgreSQL persistence, migrations, constraints, optimistic locking, and outbox publisher/inbox handling.
+2. Resubmission after revision, assignment expiry/release workers, and dispute/appeal lifecycle.
 3. Integration tests for tenant isolation, capacity races, duplicate requests, review replay, and reward handoff recovery.
