@@ -1,12 +1,14 @@
 package tech.kayys.numou.crowdsource.domain;
 import static org.junit.jupiter.api.Assertions.*;
+import tech.kayys.numou.foundation.domain.tenant.TenantId;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 class CrowdTaskAssignmentTest {
     private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
+    private static final TenantId TENANT = TenantId.of(UUID.fromString("00000000-0000-0000-0000-000000000001"));
     private CrowdTaskAssignment claimed() {
-        return new CrowdTaskAssignment(UUID.randomUUID(), "tenant-a", UUID.randomUUID(),
+        return new CrowdTaskAssignment(UUID.randomUUID(), TENANT, UUID.randomUUID(),
                 "participant-a", "claim-123", NOW, NOW.plusSeconds(600), AssignmentStatus.CLAIMED, NOW);
     }
     @Test void followsClaimSubmissionCompletionLifecycle() {

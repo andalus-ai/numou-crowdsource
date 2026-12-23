@@ -1,7 +1,7 @@
 package tech.kayys.numou.crowdsource.application.port;
 
 import tech.kayys.numou.crowdsource.domain.CrowdTaskAssignment;
-import java.time.Instant;
+import tech.kayys.numou.foundation.domain.tenant.TenantId;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -12,8 +12,8 @@ import java.util.UUID;
  * and return the prior assignment for a repeated idempotency key.
  */
 public interface AssignmentRepository {
-    Optional<CrowdTaskAssignment> findByTenantAndId(String tenantId, UUID assignmentId);
-    Optional<CrowdTaskAssignment> findActiveByTenantTaskAndParticipant(String tenantId, UUID taskId, String participantPartyId);
+    Optional<CrowdTaskAssignment> findByTenantAndId(TenantId tenantId, UUID assignmentId);
+    Optional<CrowdTaskAssignment> findActiveByTenantTaskAndParticipant(TenantId tenantId, UUID taskId, String participantPartyId);
     CrowdTaskAssignment claimAtomically(CrowdTaskAssignment proposed, int taskCapacity);
     CrowdTaskAssignment save(CrowdTaskAssignment assignment);
 }

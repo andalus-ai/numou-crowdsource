@@ -1,5 +1,6 @@
 package tech.kayys.numou.crowdsource.application.port;
 
+import tech.kayys.numou.foundation.domain.tenant.TenantId;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -9,6 +10,6 @@ import java.util.UUID;
  * This records eligibility only; Finance independently creates and settles the payable.
  */
 public interface RewardEligibilityOutbox {
-    void appendApprovedSubmission(String tenantId, UUID submissionId, UUID taskId,
+    void appendApprovedSubmission(TenantId tenantId, UUID submissionId, UUID taskId,
             String participantPartyId, String rewardPolicyId, Instant approvedAt);
 }

@@ -40,16 +40,16 @@ public final class SubmissionApplicationService {
 
     private CrowdSubmission submitInTransaction(UUID assignmentId, List<String> evidenceDocumentIds,
             String responseText, Instant now) {
-        String tenant = executionContext.requireTenant().toString();
+        var tenantId = executionContext.requireTenant();
         String participant = participants.requiredParticipantPartyId();
-        CrowdTaskAssignment assignment = assignments.findByTenantAndId(tenant, assignmentId)
+        CrowdTaskAssignment assignment = assignments.findByTenantAndId(tenantId, assignmentId)
                 .orElseThrow(() -> new IllegalArgumentException("Assignment not found"));
         if (!assignment.participantPartyId().equals(participant))
             throw new SecurityException("Assignment does not belong to the authenticated participant");
-        CrowdTask task = tasks.findByTenantAndId(tenant, assignment.taskId())
+        CrowdTask task = tasks.findByTenantAndId(tenantId, assignment.taskId())
                 .orElseThrow(() -> new IllegalArgumentException("Task not found"));
         CrowdTaskAssignment submitted = assignment.markSubmitted(now);
-        CrowdSubmission submission = new CrowdSubmission(UUID.randomUUID(), tenant, task.id(), participant,
+        CrowdSubmission submission = new CrowdSubmission(UUID.randomUUID(), tenantId, task.id(), participant,
                 evidenceDocumentIds, responseText, now, now, SubmissionStatus.SUBMITTED, null, null);
         assignments.save(submitted);
         return submissions.save(submission);
@@ -63,21 +63,21 @@ public final class SubmissionApplicationService {
     private CrowdSubmission reviewInTransaction(UUID submissionId, SubmissionStatus decision,
             String note, Instant now) {
         String reviewerPartyId = reviewers.requiredReviewerPartyId();
-        String tenant = executionContext.requireTenant().toString();
-        CrowdSubmission current = submissions.findByTenantAndId(tenant, submissionId)
+        var tenantId = executionContext.requireTenant();
+        CrowdSubmission current = submissions.findByTenantAndId(tenantId, submissionId)
                 .orElseThrow(() -> new IllegalArgumentException("Submission not found"));
         CrowdSubmission reviewed = current.review(decision, note, reviewerPartyId, now);
-        CrowdTask task = tasks.findByTenantAndId(tenant, current.taskId())
+        CrowdTask task = tasks.findByTenantAndId(tenantId, current.taskId())
                 .orElseThrow(() -> new IllegalArgumentException("Task not found"));
         if (decision == SubmissionStatus.APPROVED) {
             CrowdTaskAssignment assignment = assignments.findActiveByTenantTaskAndParticipant(
-                    tenant, current.taskId(), current.participantPartyId())
+                    tenantId, current.taskId(), current.participantPartyId())
                     .orElseThrow(() -> new IllegalStateException("Active assignment not found for approved submission"));
             assignments.save(assignment.complete(now));
         }
         CrowdSubmission saved = submissions.save(reviewed);
         if (decision == SubmissionStatus.APPROVED) {
-            rewardOutbox.appendApprovedSubmission(tenant, saved.id(), task.id(),
+            rewardOutbox.appendApprovedSubmission(tenantId, saved.id(), task.id(),
                     saved.participantPartyId(), task.rewardPolicyId(), now);
         }
         return saved;

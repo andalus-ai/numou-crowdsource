@@ -1,16 +1,17 @@
 package tech.kayys.numou.crowdsource.domain;
 
+import tech.kayys.numou.foundation.domain.tenant.TenantId;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
 /** A participant's capacity-consuming claim on one task. */
-public record CrowdTaskAssignment(UUID id, String tenantId, UUID taskId,
+public record CrowdTaskAssignment(UUID id, TenantId tenantId, UUID taskId,
         String participantPartyId, String idempotencyKey, Instant claimedAt,
         Instant expiresAt, AssignmentStatus status, Instant updatedAt) {
     public CrowdTaskAssignment {
         Objects.requireNonNull(id, "id");
-        tenantId = required(tenantId, "tenantId");
+        Objects.requireNonNull(tenantId, "tenantId");
         Objects.requireNonNull(taskId, "taskId");
         participantPartyId = required(participantPartyId, "participantPartyId");
         idempotencyKey = required(idempotencyKey, "idempotencyKey");

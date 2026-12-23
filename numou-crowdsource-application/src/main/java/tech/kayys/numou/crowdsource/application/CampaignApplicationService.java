@@ -7,7 +7,7 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Tenant-scoped campaign use cases using the canonical Numou execution context. */
+/** Tenant-scoped campaign use cases using canonical Numou execution and tenant contexts. */
 public final class CampaignApplicationService {
     private final CampaignRepository campaigns;
     private final ExecutionContextProvider executionContext;
@@ -22,8 +22,8 @@ public final class CampaignApplicationService {
     public CrowdCampaign resume(UUID id, Instant now) { return transition(id, now, Action.RESUME); }
 
     private CrowdCampaign transition(UUID id, Instant now, Action action) {
-        String tenant = executionContext.requireTenant().toString();
-        CrowdCampaign current = campaigns.findByTenantAndId(tenant, id)
+        var tenantId = executionContext.requireTenant();
+        CrowdCampaign current = campaigns.findByTenantAndId(tenantId, id)
                 .orElseThrow(() -> new IllegalArgumentException("Campaign not found"));
         CrowdCampaign changed = switch (action) {
             case PUBLISH -> current.publish(now);
