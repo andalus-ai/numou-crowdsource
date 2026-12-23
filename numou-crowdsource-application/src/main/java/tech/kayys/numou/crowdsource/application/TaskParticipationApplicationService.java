@@ -27,21 +27,21 @@ public final class TaskParticipationApplicationService {
         Objects.requireNonNull(now, "now");
         Objects.requireNonNull(assignmentExpiry, "assignmentExpiry");
         if (idempotencyKey == null || idempotencyKey.isBlank()) throw new IllegalArgumentException("idempotencyKey is required");
-        String tenant = executionContext.requireTenant().toString();
+        var tenantId = executionContext.requireTenant();
         String participant = participants.requiredParticipantPartyId();
-        CrowdTask task = tasks.findByTenantAndId(tenant, taskId)
+        CrowdTask task = tasks.findByTenantAndId(tenantId, taskId)
                 .orElseThrow(() -> new IllegalArgumentException("Task not found"));
         if (task.status() != TaskStatus.OPEN) throw new IllegalStateException("Task is not open");
         if (now.isBefore(task.opensAt()) || !now.isBefore(task.closesAt()))
             throw new IllegalStateException("Task is outside its participation window");
         if (!assignmentExpiry.isAfter(now) || assignmentExpiry.isAfter(task.closesAt()))
             throw new IllegalArgumentException("Assignment expiry must be after now and no later than task close");
-        var active = assignments.findActiveByTenantTaskAndParticipant(tenant, taskId, participant);
+        var active = assignments.findActiveByTenantTaskAndParticipant(tenantId, taskId, participant);
         if (active.isPresent()) {
             if (active.get().idempotencyKey().equals(idempotencyKey)) return active.get();
             throw new IllegalStateException("Participant already has an active assignment for this task");
         }
-        CrowdTaskAssignment proposed = new CrowdTaskAssignment(UUID.randomUUID(), tenant, taskId,
+        CrowdTaskAssignment proposed = new CrowdTaskAssignment(UUID.randomUUID(), tenantId, taskId,
                 participant, idempotencyKey, now, assignmentExpiry, AssignmentStatus.CLAIMED, now);
         return assignments.claimAtomically(proposed, task.capacity());
     }
