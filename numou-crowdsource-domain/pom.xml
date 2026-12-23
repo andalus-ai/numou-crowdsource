@@ -4,7 +4,7 @@
   <parent><groupId>tech.kayys.numou</groupId><artifactId>numou-crowdsource</artifactId><version>0.1.0-SNAPSHOT</version><relativePath>../pom.xml</relativePath></parent>
   <artifactId>numou-crowdsource-domain</artifactId><name>Numou Crowdsource - Domain</name>
   <dependencies>
-    <dependency><groupId>tech.kayys.numou</groupId><artifactId>numou-foundation-domain</artifactId><version>${numou.core.version}</version></dependency>
+    <dependency><groupId>tech.kayys.numou</groupId><artifactId>numou-foundation</artifactId><version>${numou.core.version}</version></dependency>
     <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
   </dependencies>
 </project>
