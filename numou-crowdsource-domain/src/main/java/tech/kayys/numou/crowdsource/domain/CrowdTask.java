@@ -1,16 +1,17 @@
 package tech.kayys.numou.crowdsource.domain;
 
+import tech.kayys.numou.foundation.domain.tenant.TenantId;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
 /** A unit of work. Reward policy is referenced; money and payout are owned by Finance. */
-public record CrowdTask(UUID id, String tenantId, UUID campaignId, String title,
+public record CrowdTask(UUID id, TenantId tenantId, UUID campaignId, String title,
         String description, int capacity, String rewardPolicyId, Instant opensAt,
         Instant closesAt, TaskStatus status) {
     public CrowdTask {
         Objects.requireNonNull(id, "id is required");
-        tenantId = required(tenantId, "tenantId");
+        Objects.requireNonNull(tenantId, "tenantId is required");
         Objects.requireNonNull(campaignId, "campaignId");
         title = required(title, "title");
         description = required(description, "description");
