@@ -2,6 +2,7 @@ package tech.kayys.numou.crowdsource.application;
 
 import tech.kayys.numou.crowdsource.application.port.*;
 import tech.kayys.numou.crowdsource.domain.*;
+import tech.kayys.numou.foundation.application.context.ExecutionContextProvider;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -12,19 +13,20 @@ public final class SubmissionApplicationService {
     private final TaskRepository tasks;
     private final AssignmentRepository assignments;
     private final SubmissionRepository submissions;
-    private final TenantContext tenants;
+    private final ExecutionContextProvider executionContext;
     private final ParticipantContext participants;
     private final ReviewerContext reviewers;
     private final RewardEligibilityOutbox rewardOutbox;
     private final TransactionBoundary transactions;
 
     public SubmissionApplicationService(TaskRepository tasks, AssignmentRepository assignments,
-            SubmissionRepository submissions, TenantContext tenants, ParticipantContext participants, ReviewerContext reviewers,
+            SubmissionRepository submissions, ExecutionContextProvider executionContext,
+            ParticipantContext participants, ReviewerContext reviewers,
             RewardEligibilityOutbox rewardOutbox, TransactionBoundary transactions) {
         this.tasks = Objects.requireNonNull(tasks);
         this.assignments = Objects.requireNonNull(assignments);
         this.submissions = Objects.requireNonNull(submissions);
-        this.tenants = Objects.requireNonNull(tenants);
+        this.executionContext = Objects.requireNonNull(executionContext);
         this.participants = Objects.requireNonNull(participants);
         this.reviewers = Objects.requireNonNull(reviewers);
         this.rewardOutbox = Objects.requireNonNull(rewardOutbox);
@@ -38,7 +40,7 @@ public final class SubmissionApplicationService {
 
     private CrowdSubmission submitInTransaction(UUID assignmentId, List<String> evidenceDocumentIds,
             String responseText, Instant now) {
-        String tenant = tenants.requiredTenantId();
+        String tenant = executionContext.requireTenant().toString();
         String participant = participants.requiredParticipantPartyId();
         CrowdTaskAssignment assignment = assignments.findByTenantAndId(tenant, assignmentId)
                 .orElseThrow(() -> new IllegalArgumentException("Assignment not found"));
@@ -61,7 +63,7 @@ public final class SubmissionApplicationService {
     private CrowdSubmission reviewInTransaction(UUID submissionId, SubmissionStatus decision,
             String note, Instant now) {
         String reviewerPartyId = reviewers.requiredReviewerPartyId();
-        String tenant = tenants.requiredTenantId();
+        String tenant = executionContext.requireTenant().toString();
         CrowdSubmission current = submissions.findByTenantAndId(tenant, submissionId)
                 .orElseThrow(() -> new IllegalArgumentException("Submission not found"));
         CrowdSubmission reviewed = current.review(decision, note, reviewerPartyId, now);
