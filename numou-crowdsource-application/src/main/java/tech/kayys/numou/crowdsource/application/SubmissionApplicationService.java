@@ -14,16 +14,18 @@ public final class SubmissionApplicationService {
     private final SubmissionRepository submissions;
     private final TenantContext tenants;
     private final ParticipantContext participants;
+    private final ReviewerContext reviewers;
     private final RewardEligibilityOutbox rewardOutbox;
 
     public SubmissionApplicationService(TaskRepository tasks, AssignmentRepository assignments,
-            SubmissionRepository submissions, TenantContext tenants, ParticipantContext participants,
+            SubmissionRepository submissions, TenantContext tenants, ParticipantContext participants, ReviewerContext reviewers,
             RewardEligibilityOutbox rewardOutbox) {
         this.tasks = Objects.requireNonNull(tasks);
         this.assignments = Objects.requireNonNull(assignments);
         this.submissions = Objects.requireNonNull(submissions);
         this.tenants = Objects.requireNonNull(tenants);
         this.participants = Objects.requireNonNull(participants);
+        this.reviewers = Objects.requireNonNull(reviewers);
         this.rewardOutbox = Objects.requireNonNull(rewardOutbox);
     }
 
@@ -45,7 +47,8 @@ public final class SubmissionApplicationService {
     }
 
     public CrowdSubmission review(UUID submissionId, SubmissionStatus decision,
-            String note, String reviewerPartyId, Instant now) {
+            String note, Instant now) {
+        String reviewerPartyId = reviewers.requiredReviewerPartyId();
         String tenant = tenants.requiredTenantId();
         CrowdSubmission current = submissions.findByTenantAndId(tenant, submissionId)
                 .orElseThrow(() -> new IllegalArgumentException("Submission not found"));
