@@ -1,16 +1,17 @@
 package tech.kayys.numou.crowdsource.domain;
 
+import tech.kayys.numou.foundation.domain.tenant.TenantId;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
 /** Tenant-owned campaign coordinating independently managed tasks. */
-public record CrowdCampaign(UUID id, String tenantId, String ownerPartyId, String title,
+public record CrowdCampaign(UUID id, TenantId tenantId, String ownerPartyId, String title,
         String description, Instant startsAt, Instant endsAt, Instant createdAt,
         Instant updatedAt, CampaignStatus status) {
     public CrowdCampaign {
         Objects.requireNonNull(id, "id is required");
-        tenantId = required(tenantId, "tenantId");
+        Objects.requireNonNull(tenantId, "tenantId is required");
         ownerPartyId = required(ownerPartyId, "ownerPartyId");
         title = required(title, "title");
         description = required(description, "description");
