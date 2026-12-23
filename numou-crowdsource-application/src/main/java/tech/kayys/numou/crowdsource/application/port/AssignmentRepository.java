@@ -1,19 +1,22 @@
 package tech.kayys.numou.crowdsource.application.port;
 
+import io.smallrye.mutiny.Uni;
 import tech.kayys.numou.crowdsource.domain.CrowdTaskAssignment;
 import tech.kayys.numou.foundation.domain.tenant.TenantId;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Persistence boundary for task claims.
- * claimAtomically must run in one database transaction: enforce unique (tenant, task,
- * participant, active-status) and idempotency-key constraints, lock/check task capacity,
- * and return the prior assignment for a repeated idempotency key.
+ * Reactive persistence boundary for task claims.
+ * claimAtomically must execute in the caller's active UnitOfWork transaction:
+ * enforce unique (tenant, task, participant, active-status) and idempotency-key
+ * constraints, lock/check task capacity, and return the prior assignment for a
+ * repeated idempotency key. A count-then-insert implementation is not safe.
  */
 public interface AssignmentRepository {
-    Optional<CrowdTaskAssignment> findByTenantAndId(TenantId tenantId, UUID assignmentId);
-    Optional<CrowdTaskAssignment> findActiveByTenantTaskAndParticipant(TenantId tenantId, UUID taskId, String participantPartyId);
-    CrowdTaskAssignment claimAtomically(CrowdTaskAssignment proposed, int taskCapacity);
-    CrowdTaskAssignment save(CrowdTaskAssignment assignment);
+    Uni<Optional<CrowdTaskAssignment>> findByTenantAndId(TenantId tenantId, UUID assignmentId);
+    Uni<Optional<CrowdTaskAssignment>> findActiveByTenantTaskAndParticipant(
+            TenantId tenantId, UUID taskId, String participantPartyId);
+    Uni<CrowdTaskAssignment> claimAtomically(CrowdTaskAssignment proposed, int taskCapacity);
+    Uni<CrowdTaskAssignment> save(CrowdTaskAssignment assignment);
 }

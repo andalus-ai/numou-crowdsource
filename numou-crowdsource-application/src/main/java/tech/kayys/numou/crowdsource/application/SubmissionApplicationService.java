@@ -1,14 +1,16 @@
 package tech.kayys.numou.crowdsource.application;
 
+import io.smallrye.mutiny.Uni;
 import tech.kayys.numou.crowdsource.application.port.*;
 import tech.kayys.numou.crowdsource.domain.*;
 import tech.kayys.numou.foundation.application.context.ExecutionContextProvider;
+import tech.kayys.numou.foundation.application.transaction.UnitOfWork;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Submission and review use cases; approval emits a Finance-facing eligibility event. */
+/** Reactive submission/review use cases; approval emits Finance-facing eligibility. */
 public final class SubmissionApplicationService {
     private final TaskRepository tasks;
     private final AssignmentRepository assignments;
@@ -17,12 +19,12 @@ public final class SubmissionApplicationService {
     private final ParticipantContext participants;
     private final ReviewerContext reviewers;
     private final RewardEligibilityOutbox rewardOutbox;
-    private final TransactionBoundary transactions;
+    private final UnitOfWork unitOfWork;
 
     public SubmissionApplicationService(TaskRepository tasks, AssignmentRepository assignments,
             SubmissionRepository submissions, ExecutionContextProvider executionContext,
             ParticipantContext participants, ReviewerContext reviewers,
-            RewardEligibilityOutbox rewardOutbox, TransactionBoundary transactions) {
+            RewardEligibilityOutbox rewardOutbox, UnitOfWork unitOfWork) {
         this.tasks = Objects.requireNonNull(tasks);
         this.assignments = Objects.requireNonNull(assignments);
         this.submissions = Objects.requireNonNull(submissions);
@@ -30,56 +32,80 @@ public final class SubmissionApplicationService {
         this.participants = Objects.requireNonNull(participants);
         this.reviewers = Objects.requireNonNull(reviewers);
         this.rewardOutbox = Objects.requireNonNull(rewardOutbox);
-        this.transactions = Objects.requireNonNull(transactions);
+        this.unitOfWork = Objects.requireNonNull(unitOfWork);
     }
 
-    public CrowdSubmission submit(UUID assignmentId, List<String> evidenceDocumentIds,
+    public Uni<CrowdSubmission> submit(UUID assignmentId, List<String> evidenceDocumentIds,
             String responseText, Instant now) {
-        return transactions.required(() -> submitInTransaction(assignmentId, evidenceDocumentIds, responseText, now));
+        Objects.requireNonNull(assignmentId, "assignmentId");
+        Objects.requireNonNull(evidenceDocumentIds, "evidenceDocumentIds");
+        Objects.requireNonNull(now, "now");
+        List<String> evidence = List.copyOf(evidenceDocumentIds);
+        return unitOfWork.execute(() -> Uni.createFrom().deferred(() -> {
+            var tenantId = executionContext.requireTenant();
+            String participant = participants.requiredParticipantPartyId();
+            return assignments.findByTenantAndId(tenantId, assignmentId)
+                    .onItem().transform(optional -> optional.orElseThrow(
+                            () -> new IllegalArgumentException("Assignment not found")))
+                    .onItem().transformToUni(assignment -> {
+                        if (!assignment.participantPartyId().equals(participant))
+                            return Uni.createFrom().failure(new SecurityException(
+                                    "Assignment does not belong to the authenticated participant"));
+                        return tasks.findByTenantAndId(tenantId, assignment.taskId())
+                                .onItem().transform(optional -> optional.orElseThrow(
+                                        () -> new IllegalArgumentException("Task not found")))
+                                .onItem().transformToUni(task -> {
+                                    CrowdTaskAssignment submitted = assignment.markSubmitted(now);
+                                    CrowdSubmission submission = new CrowdSubmission(UUID.randomUUID(), tenantId,
+                                            task.id(), participant, evidence, responseText, now, now,
+                                            SubmissionStatus.SUBMITTED, null, null);
+                                    return assignments.save(submitted)
+                                            .onItem().transformToUni(ignored -> submissions.save(submission));
+                                });
+                    });
+        }));
     }
 
-    private CrowdSubmission submitInTransaction(UUID assignmentId, List<String> evidenceDocumentIds,
-            String responseText, Instant now) {
-        var tenantId = executionContext.requireTenant();
-        String participant = participants.requiredParticipantPartyId();
-        CrowdTaskAssignment assignment = assignments.findByTenantAndId(tenantId, assignmentId)
-                .orElseThrow(() -> new IllegalArgumentException("Assignment not found"));
-        if (!assignment.participantPartyId().equals(participant))
-            throw new SecurityException("Assignment does not belong to the authenticated participant");
-        CrowdTask task = tasks.findByTenantAndId(tenantId, assignment.taskId())
-                .orElseThrow(() -> new IllegalArgumentException("Task not found"));
-        CrowdTaskAssignment submitted = assignment.markSubmitted(now);
-        CrowdSubmission submission = new CrowdSubmission(UUID.randomUUID(), tenantId, task.id(), participant,
-                evidenceDocumentIds, responseText, now, now, SubmissionStatus.SUBMITTED, null, null);
-        assignments.save(submitted);
-        return submissions.save(submission);
-    }
-
-    public CrowdSubmission review(UUID submissionId, SubmissionStatus decision,
+    public Uni<CrowdSubmission> review(UUID submissionId, SubmissionStatus decision,
             String note, Instant now) {
-        return transactions.required(() -> reviewInTransaction(submissionId, decision, note, now));
-    }
-
-    private CrowdSubmission reviewInTransaction(UUID submissionId, SubmissionStatus decision,
-            String note, Instant now) {
-        String reviewerPartyId = reviewers.requiredReviewerPartyId();
-        var tenantId = executionContext.requireTenant();
-        CrowdSubmission current = submissions.findByTenantAndId(tenantId, submissionId)
-                .orElseThrow(() -> new IllegalArgumentException("Submission not found"));
-        CrowdSubmission reviewed = current.review(decision, note, reviewerPartyId, now);
-        CrowdTask task = tasks.findByTenantAndId(tenantId, current.taskId())
-                .orElseThrow(() -> new IllegalArgumentException("Task not found"));
-        if (decision == SubmissionStatus.APPROVED) {
-            CrowdTaskAssignment assignment = assignments.findActiveByTenantTaskAndParticipant(
-                    tenantId, current.taskId(), current.participantPartyId())
-                    .orElseThrow(() -> new IllegalStateException("Active assignment not found for approved submission"));
-            assignments.save(assignment.complete(now));
-        }
-        CrowdSubmission saved = submissions.save(reviewed);
-        if (decision == SubmissionStatus.APPROVED) {
-            rewardOutbox.appendApprovedSubmission(tenantId, saved.id(), task.id(),
-                    saved.participantPartyId(), task.rewardPolicyId(), now);
-        }
-        return saved;
+        Objects.requireNonNull(submissionId, "submissionId");
+        Objects.requireNonNull(decision, "decision");
+        Objects.requireNonNull(now, "now");
+        return unitOfWork.execute(() -> Uni.createFrom().deferred(() -> {
+            String reviewerPartyId = reviewers.requiredReviewerPartyId();
+            var tenantId = executionContext.requireTenant();
+            return submissions.findByTenantAndId(tenantId, submissionId)
+                    .onItem().transform(optional -> optional.orElseThrow(
+                            () -> new IllegalArgumentException("Submission not found")))
+                    .onItem().transformToUni(current -> {
+                        CrowdSubmission reviewed = current.review(decision, note, reviewerPartyId, now);
+                        return tasks.findByTenantAndId(tenantId, current.taskId())
+                                .onItem().transform(optional -> optional.orElseThrow(
+                                        () -> new IllegalArgumentException("Task not found")))
+                                .onItem().transformToUni(task -> {
+                                    Uni<Void> completeAssignment;
+                                    if (decision == SubmissionStatus.APPROVED) {
+                                        completeAssignment = assignments.findActiveByTenantTaskAndParticipant(
+                                                tenantId, current.taskId(), current.participantPartyId())
+                                                .onItem().transform(optional -> optional.orElseThrow(
+                                                        () -> new IllegalStateException(
+                                                                "Active assignment not found for approved submission")))
+                                                .onItem().transformToUni(assignment -> assignments.save(assignment.complete(now)))
+                                                .replaceWithVoid();
+                                    } else {
+                                        completeAssignment = Uni.createFrom().voidItem();
+                                    }
+                                    return completeAssignment
+                                            .onItem().transformToUni(ignored -> submissions.save(reviewed))
+                                            .onItem().transformToUni(saved -> {
+                                                if (decision != SubmissionStatus.APPROVED)
+                                                    return Uni.createFrom().item(saved);
+                                                return rewardOutbox.appendApprovedSubmission(tenantId, saved.id(),
+                                                        task.id(), saved.participantPartyId(), task.rewardPolicyId(), now)
+                                                        .replaceWith(saved);
+                                            });
+                                });
+                    });
+        }));
     }
 }
