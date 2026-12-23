@@ -9,7 +9,11 @@
     <junit.version>5.11.4</junit.version>
     <numou.core.version>0.1.0-SNAPSHOT</numou.core.version>
   </properties>
-  <modules><module>numou-crowdsource-domain</module><module>numou-crowdsource-application</module></modules>
+  <modules>
+    <module>numou-crowdsource-domain</module>
+    <module>numou-crowdsource-application</module>
+    <module>numou-crowdsource-postgres-schema</module>
+  </modules>
   <dependencyManagement><dependencies><dependency><groupId>org.junit</groupId><artifactId>junit-bom</artifactId><version>${junit.version}</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement>
   <build><pluginManagement><plugins>
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version></plugin>
