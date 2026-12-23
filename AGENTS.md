@@ -5,14 +5,17 @@ This repository owns the standalone Numou Crowdsource capability: campaigns, tas
 
 ## Architecture rules
 - Keep domain code framework-free. Separate domain, application ports/use cases, and infrastructure adapters.
-- Resolve tenant and actor from trusted authentication context; never authorize from caller-supplied tenant IDs.
+- Reuse Numou Core/Foundation contracts before adding local equivalents. Read the live Core module inventory and Maven ownership documents when selecting a shared contract.
+- Application services must use numou-foundation-application ExecutionContextProvider for trusted tenant and execution metadata. Do not add a parallel Crowdsource TenantContext; do not depend on the static adapter-level TenantContext from application code.
+- Use Foundation's canonical TenantId for typed tenant identity. Do not create another tenant identifier.
+- Prefer Foundation's UnitOfWork, reliability idempotency, and outbox contracts when adopting their actual semantics. Core UnitOfWork is reactive; do not wrap it in a synchronous facade or block to preserve old use-case signatures.
+- Resolve participant/reviewer Party references through trusted identity integration; generic Core ActorId is execution attribution, not automatically a Party ID.
 - Enforce tenant predicates in every persistence query. Use optimistic concurrency for capacity and lifecycle changes.
 - Commands that may be retried require idempotency. Persist integration events through a transactional outbox.
 - Party/Identity owns participant and campaign-owner identity; store Party references, not duplicate profiles.
 - Document/Media owns evidence binaries; store document references only.
 - Finance owns reward money, escrow/holds, payables, settlement, payouts, refunds, and ledger entries. Crowdsource owns reward eligibility decisions/references, not a wallet.
 - Project/Workforce integrations are optional ports. Gamelan may orchestrate workflows but must not contain domain invariants.
-- Prefer existing Numou services and contracts before creating parallel capabilities.
 
 ## Modules
 - numou-crowdsource-domain: pure campaign, task, and submission domain.
