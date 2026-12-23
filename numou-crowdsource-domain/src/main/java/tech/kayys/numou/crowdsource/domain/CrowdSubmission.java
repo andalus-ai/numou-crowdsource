@@ -1,17 +1,18 @@
 package tech.kayys.numou.crowdsource.domain;
 
+import tech.kayys.numou.foundation.domain.tenant.TenantId;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
 /** Evidence-backed participant response. Evidence is referenced by Document ID, never copied. */
-public record CrowdSubmission(UUID id, String tenantId, UUID taskId, String participantPartyId,
+public record CrowdSubmission(UUID id, TenantId tenantId, UUID taskId, String participantPartyId,
         List<String> evidenceDocumentIds, String responseText, Instant submittedAt,
         Instant updatedAt, SubmissionStatus status, String reviewNote, String reviewerPartyId) {
     public CrowdSubmission {
         Objects.requireNonNull(id, "id is required");
-        tenantId = required(tenantId, "tenantId");
+        Objects.requireNonNull(tenantId, "tenantId is required");
         Objects.requireNonNull(taskId, "taskId");
         participantPartyId = required(participantPartyId, "participantPartyId");
         evidenceDocumentIds = List.copyOf(Objects.requireNonNull(evidenceDocumentIds, "evidenceDocumentIds"));
