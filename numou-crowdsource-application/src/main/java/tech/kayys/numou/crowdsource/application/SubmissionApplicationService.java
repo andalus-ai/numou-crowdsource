@@ -16,10 +16,11 @@ public final class SubmissionApplicationService {
     private final ParticipantContext participants;
     private final ReviewerContext reviewers;
     private final RewardEligibilityOutbox rewardOutbox;
+    private final TransactionBoundary transactions;
 
     public SubmissionApplicationService(TaskRepository tasks, AssignmentRepository assignments,
             SubmissionRepository submissions, TenantContext tenants, ParticipantContext participants, ReviewerContext reviewers,
-            RewardEligibilityOutbox rewardOutbox) {
+            RewardEligibilityOutbox rewardOutbox, TransactionBoundary transactions) {
         this.tasks = Objects.requireNonNull(tasks);
         this.assignments = Objects.requireNonNull(assignments);
         this.submissions = Objects.requireNonNull(submissions);
@@ -27,9 +28,15 @@ public final class SubmissionApplicationService {
         this.participants = Objects.requireNonNull(participants);
         this.reviewers = Objects.requireNonNull(reviewers);
         this.rewardOutbox = Objects.requireNonNull(rewardOutbox);
+        this.transactions = Objects.requireNonNull(transactions);
     }
 
     public CrowdSubmission submit(UUID assignmentId, List<String> evidenceDocumentIds,
+            String responseText, Instant now) {
+        return transactions.required(() -> submitInTransaction(assignmentId, evidenceDocumentIds, responseText, now));
+    }
+
+    private CrowdSubmission submitInTransaction(UUID assignmentId, List<String> evidenceDocumentIds,
             String responseText, Instant now) {
         String tenant = tenants.requiredTenantId();
         String participant = participants.requiredParticipantPartyId();
@@ -47,6 +54,11 @@ public final class SubmissionApplicationService {
     }
 
     public CrowdSubmission review(UUID submissionId, SubmissionStatus decision,
+            String note, Instant now) {
+        return transactions.required(() -> reviewInTransaction(submissionId, decision, note, now));
+    }
+
+    private CrowdSubmission reviewInTransaction(UUID submissionId, SubmissionStatus decision,
             String note, Instant now) {
         String reviewerPartyId = reviewers.requiredReviewerPartyId();
         String tenant = tenants.requiredTenantId();
