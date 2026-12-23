@@ -2,6 +2,7 @@ package tech.kayys.numou.crowdsource.application;
 
 import tech.kayys.numou.crowdsource.application.port.*;
 import tech.kayys.numou.crowdsource.domain.*;
+import tech.kayys.numou.foundation.application.context.ExecutionContextProvider;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -10,14 +11,14 @@ import java.util.UUID;
 public final class TaskParticipationApplicationService {
     private final TaskRepository tasks;
     private final AssignmentRepository assignments;
-    private final TenantContext tenants;
+    private final ExecutionContextProvider executionContext;
     private final ParticipantContext participants;
 
     public TaskParticipationApplicationService(TaskRepository tasks, AssignmentRepository assignments,
-            TenantContext tenants, ParticipantContext participants) {
+            ExecutionContextProvider executionContext, ParticipantContext participants) {
         this.tasks = Objects.requireNonNull(tasks);
         this.assignments = Objects.requireNonNull(assignments);
-        this.tenants = Objects.requireNonNull(tenants);
+        this.executionContext = Objects.requireNonNull(executionContext);
         this.participants = Objects.requireNonNull(participants);
     }
 
@@ -26,7 +27,7 @@ public final class TaskParticipationApplicationService {
         Objects.requireNonNull(now, "now");
         Objects.requireNonNull(assignmentExpiry, "assignmentExpiry");
         if (idempotencyKey == null || idempotencyKey.isBlank()) throw new IllegalArgumentException("idempotencyKey is required");
-        String tenant = tenants.requiredTenantId();
+        String tenant = executionContext.requireTenant().toString();
         String participant = participants.requiredParticipantPartyId();
         CrowdTask task = tasks.findByTenantAndId(tenant, taskId)
                 .orElseThrow(() -> new IllegalArgumentException("Task not found"));
