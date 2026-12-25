@@ -25,6 +25,7 @@ This repository owns the standalone Numou Crowdsource capability: campaigns, tas
 - numou-crowdsource-application: reactive use cases and outbound ports.
 - numou-crowdsource-postgres-schema: versioned PostgreSQL migrations.
 - numou-crowdsource-postgres-adapter: Hibernate Reactive Panache campaign, task, assignment, submission, and outbox adapters.
+- numou-crowdsource-quarkus: CDI composition of application services with the PostgreSQL adapters and Core Foundation transaction implementation.
 
 ## Persistence adapter status
 - Campaign and task repositories use tenant-scoped composite keys.
@@ -64,3 +65,15 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 
 - Review decisions must load the submission through `findForReviewByTenantAndId` inside the active Foundation UnitOfWork. PostgreSQL must acquire a pessimistic write lock on the tenant-composite submission row before domain review validation; do not use an unlocked read followed by save for review decisions.
 - Keep optimistic `row_version` as a secondary stale-write safeguard even when the normal review path takes a pessimistic lock.
+
+
+## Quarkus composition module
+
+- `numou-crowdsource-quarkus` is the production CDI composition boundary; keep application services framework-neutral.
+- It produces the existing campaign, task participation, and submission application services from repository/outbox ports.
+- Reuse Core's `numou-aggregate-persistence` `PgUnitOfWork` CDI bean. Do not add a Crowdsource-local UnitOfWork implementation or test-only transaction substitute.
+- The host must supply trusted CDI implementations of Foundation `ExecutionContextProvider` and Crowdsource `ParticipantContext` and `ReviewerContext`.
+- Do not provide anonymous/default tenant or Party identity beans. Missing trust-boundary dependencies should fail application startup.
+- Never infer a Party ID from Foundation `ActorId`, an unverified request header, or a user-controlled field.
+- The composition module must not own authentication, authorization policy, Party identity persistence, or transaction semantics.
+- Full application-service integration tests using the production composition and Core `PgUnitOfWork` remain a quality gate. Do not claim them complete based only on repository-level adapter tests.
