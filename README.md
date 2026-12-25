@@ -57,7 +57,7 @@ The PostgreSQL adapter test suite includes Testcontainers-backed checks against 
 Run with Java 21 and Docker available:
 
 ```bash
-mvn -pl numou-crowdsource-postgres-adapter -am test
+mvn -pl numou-crowdsource-quarkus -am test
 ```
 
 The schema suite is configured to skip when Docker is unavailable. A separate Quarkus test resource boots PostgreSQL, applies the same Flyway migration, and starts the Hibernate Reactive application against that database. The adapter tests cover submission JSONB round-tripping, tenant-scoped reads, idempotent reward-outbox JSONB persistence, concurrent capacity-one claims, concurrent retries using one idempotency key, and rollback of assignment/submission writes when the outbox rejects a conflicting event. The rollback test in this module exercises the persistence transaction boundary directly. The Quarkus composition module separately exercises approval and rollback through the actual SubmissionApplicationService and Core PgUnitOfWork.
@@ -83,4 +83,4 @@ The `numou-crowdsource-quarkus` module provides CDI producers for the campaign, 
 
 The host application must provide trusted CDI implementations of Foundation `ExecutionContextProvider` and Crowdsource `ParticipantContext` and `ReviewerContext`. The module deliberately has no default tenant or Party identity provider: missing trust-boundary beans should fail CDI startup rather than silently use anonymous identities or infer Party IDs from `ActorId`.
 
-This is a composition boundary, not an authentication adapter. The host remains responsible for mapping its authenticated principal and authorization decisions to Party IDs and the canonical Foundation execution context. The composition module includes Testcontainers-backed application-service tests for approval commit and outbox-conflict rollback using test-only context alternatives and the production Core PgUnitOfWork. These tests are authored but have not been executed; Maven compilation and Quarkus/Testcontainers verification remain required.
+This is a composition boundary, not an authentication adapter. The host remains responsible for mapping its authenticated principal and authorization decisions to Party IDs and the canonical Foundation execution context. The composition module includes Testcontainers-backed application-service tests for approval commit, outbox-conflict rollback, and competing review decisions using test-only context alternatives and the production Core PgUnitOfWork. These tests are authored but have not been executed; Maven compilation and Quarkus/Testcontainers verification remain required. Run the complete adapter and composition suites with Java 21, Docker, and resolvable Numou Core snapshot artifacts using `mvn -pl numou-crowdsource-quarkus -am test`.
