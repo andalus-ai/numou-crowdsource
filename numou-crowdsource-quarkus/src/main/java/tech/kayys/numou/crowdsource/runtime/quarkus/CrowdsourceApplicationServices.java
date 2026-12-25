@@ -29,7 +29,7 @@ public class CrowdsourceApplicationServices {
 
     @Produces
     @ApplicationScoped
-    CampaignApplicationService campaignApplicationService(
+    public CampaignApplicationService campaignApplicationService(
             CampaignRepository campaigns,
             ExecutionContextProvider executionContext,
             UnitOfWork unitOfWork) {
@@ -38,7 +38,7 @@ public class CrowdsourceApplicationServices {
 
     @Produces
     @ApplicationScoped
-    TaskParticipationApplicationService taskParticipationApplicationService(
+    public TaskParticipationApplicationService taskParticipationApplicationService(
             TaskRepository tasks,
             AssignmentRepository assignments,
             ExecutionContextProvider executionContext,
@@ -50,7 +50,7 @@ public class CrowdsourceApplicationServices {
 
     @Produces
     @ApplicationScoped
-    SubmissionApplicationService submissionApplicationService(
+    public SubmissionApplicationService submissionApplicationService(
             TaskRepository tasks,
             AssignmentRepository assignments,
             SubmissionRepository submissions,
