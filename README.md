@@ -60,7 +60,7 @@ Run with Java 21 and Docker available:
 mvn -pl numou-crowdsource-postgres-adapter -am test
 ```
 
-The schema suite is configured to skip when Docker is unavailable. A separate Quarkus test resource boots PostgreSQL, applies the same Flyway migration, and starts the Hibernate Reactive application against that database. The adapter tests cover submission JSONB round-tripping, tenant-scoped reads, and idempotent reward-outbox JSONB persistence. They do not yet prove concurrent capacity/idempotency races or application-service approval rollback.
+The schema suite is configured to skip when Docker is unavailable. A separate Quarkus test resource boots PostgreSQL, applies the same Flyway migration, and starts the Hibernate Reactive application against that database. The adapter tests cover submission JSONB round-tripping, tenant-scoped reads, idempotent reward-outbox JSONB persistence, concurrent capacity-one claims, concurrent retries using one idempotency key, and rollback of assignment/submission writes when the outbox rejects a conflicting event. The rollback test exercises the persistence transaction boundary directly; an application-service-level review test remains a separate gate.
 ## Remaining quality gates and next slices
 - Concurrent PostgreSQL tests are still required for task-capacity and idempotency races, plus application-service review/approval rollback and outbox recovery. Maven compilation and live database tests have not yet been run for these Quarkus adapter tests; do not treat the adapter as production-verified.
 - Resubmission after revision, assignment expiry/release workers, and dispute/appeal lifecycle remain future slices.
