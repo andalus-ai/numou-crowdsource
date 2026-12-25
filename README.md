@@ -64,3 +64,10 @@ The schema suite is configured to skip when Docker is unavailable. A separate Qu
 ## Remaining quality gates and next slices
 - Application-service-level review/approval tests, review concurrency/optimistic-lock behavior, and outbox recovery remain quality gates. Maven compilation and live database tests have not yet been run for these Quarkus adapter tests; do not treat the adapter as production-verified.
 - Resubmission after revision, assignment expiry/release workers, and dispute/appeal lifecycle remain future slices.
+
+
+## Application-service review integration gate
+
+SubmissionApplicationService is currently a framework-neutral application class constructed from ports; the Quarkus adapter tests do not yet invoke it. A real integration test requires production composition for Foundation ExecutionContextProvider, Crowdsource ParticipantContext and ReviewerContext, and the actual Foundation UnitOfWork implementation. This repository currently has no declared production composition module supplying those beans. Do not solve this with a test-only UnitOfWork that merely wraps Panache.withTransaction; that would test a substitute rather than the Foundation integration contract.
+
+The next implementation slice is to define the production composition boundary for these context ports and the Foundation transaction adapter, then test approval, rollback, and concurrent review through the actual application service. Party identity must come from trusted authentication/identity context; never infer Party IDs from generic Foundation ActorId.
