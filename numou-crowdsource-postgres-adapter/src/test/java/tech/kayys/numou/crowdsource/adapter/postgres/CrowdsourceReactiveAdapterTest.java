@@ -143,6 +143,67 @@ class CrowdsourceReactiveAdapterTest {
         assertEquals(1L, persisted);
     }
 
+
+    @Test
+    void approvalWritesRollbackWhenRewardOutboxAppendFails() {
+        UUID tenant = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID assignmentId = UUID.randomUUID();
+        UUID submissionId = UUID.randomUUID();
+        persistTask(tenant, campaignId, taskId, 1);
+
+        CrowdTaskAssignment submittedAssignment = new CrowdTaskAssignment(
+                assignmentId, TenantId.of(tenant), taskId, "party-rollback", "claim-rollback",
+                NOW, NOW.plusSeconds(1800), AssignmentStatus.SUBMITTED, NOW);
+        CrowdSubmission submitted = new CrowdSubmission(
+                submissionId, TenantId.of(tenant), taskId, "party-rollback",
+                List.of("document-rollback"), "evidence", NOW, NOW,
+                SubmissionStatus.SUBMITTED, null, null);
+
+        Panache.withTransaction(() -> assignments.save(submittedAssignment)
+                .chain(() -> submissions.save(submitted))).await().indefinitely();
+
+        OutboxEventEntity conflictingEvent = new OutboxEventEntity();
+        conflictingEvent.id = UUID.randomUUID();
+        conflictingEvent.tenantId = tenant;
+        conflictingEvent.aggregateType = "CROWD_SUBMISSION";
+        conflictingEvent.aggregateId = UUID.randomUUID();
+        conflictingEvent.eventType = "crowdsource.reward-eligibility.approved";
+        conflictingEvent.eventVersion = 1;
+        conflictingEvent.idempotencyKey = "crowdsource:reward-eligibility:submission:" + submissionId;
+        conflictingEvent.payload = Map.of("submissionId", "different-submission");
+        conflictingEvent.occurredAt = NOW;
+        conflictingEvent.availableAt = NOW;
+        conflictingEvent.attemptCount = 0;
+        Panache.withTransaction(() -> outboxRepository.persist(conflictingEvent))
+                .await().indefinitely();
+
+        CrowdSubmission approved = submitted.review(SubmissionStatus.APPROVED,
+                "approved", "reviewer-rollback", NOW.plusSeconds(10));
+
+        Panache.withTransaction(() -> assignments.findActiveByTenantTaskAndParticipant(
+                        TenantId.of(tenant), taskId, "party-rollback")
+                .onItem().transformToUni(optional -> assignments.save(
+                        optional.orElseThrow().complete(NOW.plusSeconds(10))))
+                .onItem().transformToUni(ignored -> submissions.save(approved))
+                .onItem().transformToUni(ignored -> outbox.appendApprovedSubmission(
+                        TenantId.of(tenant), submissionId, taskId, "party-rollback",
+                        "reward-policy-v1", NOW.plusSeconds(10))))
+                .onFailure().recoverWithItem(ignored -> null)
+                .await().indefinitely();
+
+        CrowdTaskAssignment afterRollback = Panache.withSession(() -> assignments
+                .findByTenantAndId(TenantId.of(tenant), assignmentId))
+                .await().indefinitely().orElseThrow();
+        Optional<CrowdSubmission> submissionAfterRollback = Panache.withSession(() ->
+                submissions.findByTenantAndId(TenantId.of(tenant), submissionId))
+                .await().indefinitely();
+
+        assertEquals(AssignmentStatus.SUBMITTED, afterRollback.status());
+        assertEquals(SubmissionStatus.SUBMITTED, submissionAfterRollback.orElseThrow().status());
+    }
+
     private Uni<CrowdTaskAssignment> claim(CrowdTaskAssignment assignment) {
         return Panache.withTransaction(() -> assignments.claimAtomically(assignment, 1));
     }
