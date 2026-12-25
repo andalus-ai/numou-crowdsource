@@ -165,13 +165,12 @@ class SubmissionApplicationServiceIntegrationTest {
                 "party-test-participant", List.of("document-test-evidence"), "field evidence",
                 NOW.minusSeconds(10), NOW, SubmissionStatus.SUBMITTED, null, null);
 
-        Uni<Void> seed = Panache.getSession().onItem().transformToUni(session ->
+        Panache.withTransaction(() -> Panache.getSession().onItem().transformToUni(session ->
                 session.persist(campaign)
                         .chain(() -> session.persist(task))
                         .chain(() -> assignments.save(assignment))
                         .chain(() -> submissionRepository.save(submission))
-                        .replaceWithVoid());
-        Panache.withTransaction(() -> seed).await().indefinitely();
+                        .replaceWithVoid())).await().indefinitely();
         return new Fixture(assignmentId, submissionId);
     }
 
