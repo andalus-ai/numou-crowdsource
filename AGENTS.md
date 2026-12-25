@@ -60,7 +60,7 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 ## Application-service integration boundary
 - SubmissionApplicationService remains framework-neutral. Its production composition and service-level approval/rollback tests live in `numou-crowdsource-quarkus`, not in the lower-level PostgreSQL adapter test module.
 - Application-service integration tests must exercise production wiring for Foundation ExecutionContextProvider, Crowdsource ParticipantContext and ReviewerContext, and the Core Foundation UnitOfWork.
-- Do not add a test-only UnitOfWork that reimplements the production transaction boundary. Define and test the real composition boundary first.
+- Do not add a test-only UnitOfWork that reimplements the production transaction boundary. The Quarkus composition tests must inject and exercise Core's actual PgUnitOfWork.
 - Party IDs must come from trusted identity context, not Foundation ActorId unless an explicit validated mapping contract exists.
 
 - Review decisions must load the submission through `findForReviewByTenantAndId` inside the active Foundation UnitOfWork. PostgreSQL must acquire a pessimistic write lock on the tenant-composite submission row before domain review validation; do not use an unlocked read followed by save for review decisions.
@@ -76,4 +76,4 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 - Do not provide anonymous/default tenant or Party identity beans. Missing trust-boundary dependencies should fail application startup.
 - Never infer a Party ID from Foundation `ActorId`, an unverified request header, or a user-controlled field.
 - The composition module must not own authentication, authorization policy, Party identity persistence, or transaction semantics.
-- The Quarkus composition module includes application-service approval and rollback tests using the production CDI composition and Core `PgUnitOfWork`. They are authored but unexecuted; treat successful Java 21 Maven compilation and Docker-backed execution as required quality gates.
+- The Quarkus composition module includes application-service approval, rollback, and competing-review tests using the production CDI composition and Core `PgUnitOfWork`. They are authored but unexecuted; treat successful Java 21 Maven compilation and Docker-backed execution as required quality gates.
