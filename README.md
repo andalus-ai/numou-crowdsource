@@ -41,9 +41,9 @@ Important adapter invariants:
 The adapters join the caller's Foundation UnitOfWork and do not create their own transaction. Approval saves the completed assignment and reviewed submission before appending the reward-eligibility event; a failure in any operation must roll back all three writes. Finance remains responsible for converting eligibility into a payable and for all subsequent settlement.
 
 ## Next slices
-1. Submission and transactional outbox adapters, plus PostgreSQL integration tests for tenant isolation, idempotency races, and capacity races.
-2. Resubmission after revision, assignment expiry/release workers, and dispute/appeal lifecycle.
-3. PostgreSQL integration tests for tenant isolation, capacity races, duplicate commands, rollback, and reward handoff recovery.
+1. Implement the transactional outbox dispatcher with row leasing, bounded retries, idempotent delivery, and dead-letter/replay operations.
+2. Add resubmission after revision and assignment expiry/release workers.
+3. Add dispute/appeal lifecycle and moderation safeguards.
 
 
 ## PostgreSQL integration verification
@@ -57,10 +57,30 @@ The PostgreSQL adapter test suite includes Testcontainers-backed checks against 
 Run with Java 21 and Docker available:
 
 ```bash
-mvn -pl numou-crowdsource-postgres-adapter -am test
+mvn -pl numou-crowdsource-quarkus -am test
 ```
 
-The Testcontainers suite is configured to skip when Docker is unavailable. These tests exercise PostgreSQL schema constraints and transaction semantics; they do not yet boot Quarkus or exercise Hibernate Reactive Panache adapters end-to-end. Adapter-level tests and concurrent multi-connection race tests remain follow-up work.
+The schema suite is configured to skip when Docker is unavailable. A separate Quarkus test resource boots PostgreSQL, applies the same Flyway migration, and starts the Hibernate Reactive application against that database. The adapter tests cover submission JSONB round-tripping, tenant-scoped reads, idempotent reward-outbox JSONB persistence, concurrent capacity-one claims, concurrent retries using one idempotency key, and rollback of assignment/submission writes when the outbox rejects a conflicting event. The rollback test in this module exercises the persistence transaction boundary directly. The Quarkus composition module separately exercises approval commit, outbox-conflict rollback, and competing review decisions through the actual SubmissionApplicationService and Core PgUnitOfWork.
 ## Remaining quality gates and next slices
-- PostgreSQL integration tests are still required for task-capacity races, idempotency races, tenant isolation, review/approval rollback, and outbox recovery. Maven compilation and live database tests have not yet been run for the adapter additions; do not treat the adapter as production-verified.
+- Application-service-level review/approval tests, review concurrency/optimistic-lock behavior, and outbox recovery remain quality gates. Maven compilation and live database tests have not yet been run for these Quarkus adapter tests; do not treat the adapter as production-verified.
 - Resubmission after revision, assignment expiry/release workers, and dispute/appeal lifecycle remain future slices.
+
+
+## Application-service review integration gate
+
+SubmissionApplicationService remains framework-neutral and is now composed by `numou-crowdsource-quarkus`. The composition module requires host-provided Foundation ExecutionContextProvider, Crowdsource ParticipantContext and ReviewerContext beans, and reuses Core's actual PgUnitOfWork. Its Testcontainers-backed tests invoke the application service for approval commit, outbox-conflict rollback, and competing review decisions. These tests are authored but not yet executed. Do not replace the Core UnitOfWork with a test-only Panache wrapper; tests must exercise the real Foundation integration contract.
+
+The production composition boundary now exists in `numou-crowdsource-quarkus`. It wires the framework-neutral application services to the PostgreSQL adapters and reuses Core's `PgUnitOfWork`. The host must supply trusted CDI beans for Foundation `ExecutionContextProvider` and Crowdsource `ParticipantContext`/`ReviewerContext`; no tenant or Party identity fallback is provided. Party identity must come from trusted authentication/identity context; never infer Party IDs from generic Foundation ActorId.
+
+
+## Review concurrency
+SubmissionRepository exposes a dedicated tenant-scoped `findForReviewByTenantAndId` operation. The PostgreSQL adapter acquires a pessimistic write lock on the tenant-composite submission key; SubmissionApplicationService uses this operation inside its Foundation UnitOfWork before deriving a review decision. This serializes competing review decisions so a second reviewer observes the first committed state instead of approving/rejecting from a stale SUBMITTED snapshot. The Quarkus adapter suite includes a concurrent decision test for this lock contract. This test exercises the repository/transaction behavior directly; full SubmissionApplicationService integration still depends on production composition for trusted execution and Party identity contexts plus the Foundation UnitOfWork bean.
+
+
+## Quarkus production composition
+
+The `numou-crowdsource-quarkus` module provides CDI producers for the campaign, task participation, and submission application services. It reuses the existing PostgreSQL adapter beans and Core's `numou-aggregate-persistence` `PgUnitOfWork` implementation, which delegates to Hibernate Reactive Panache transactions.
+
+The host application must provide trusted CDI implementations of Foundation `ExecutionContextProvider` and Crowdsource `ParticipantContext` and `ReviewerContext`. The module deliberately has no default tenant or Party identity provider: missing trust-boundary beans should fail CDI startup rather than silently use anonymous identities or infer Party IDs from `ActorId`.
+
+This is a composition boundary, not an authentication adapter. The host remains responsible for mapping its authenticated principal and authorization decisions to Party IDs and the canonical Foundation execution context. The composition module includes Testcontainers-backed application-service tests for approval commit, outbox-conflict rollback, and competing review decisions using test-only context alternatives and the production Core PgUnitOfWork. These tests are authored but have not been executed; Maven compilation and Quarkus/Testcontainers verification remain required. Run the complete adapter and composition suites with Java 21, Docker, and resolvable Numou Core snapshot artifacts using `mvn -pl numou-crowdsource-quarkus -am test`.
