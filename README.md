@@ -40,6 +40,27 @@ Important adapter invariants:
 
 The adapters join the caller's Foundation UnitOfWork and do not create their own transaction. Approval saves the completed assignment and reviewed submission before appending the reward-eligibility event; a failure in any operation must roll back all three writes. Finance remains responsible for converting eligibility into a payable and for all subsequent settlement.
 
+## Next slices
+1. Submission and transactional outbox adapters, plus PostgreSQL integration tests for tenant isolation, idempotency races, and capacity races.
+2. Resubmission after revision, assignment expiry/release workers, and dispute/appeal lifecycle.
+3. PostgreSQL integration tests for tenant isolation, capacity races, duplicate commands, rollback, and reward handoff recovery.
+
+
+## PostgreSQL integration verification
+The PostgreSQL adapter test suite includes Testcontainers-backed checks against PostgreSQL 16:
+- Flyway applies the packaged V1 migration.
+- Composite tenant foreign keys reject cross-tenant task-to-campaign references.
+- Active participant assignment and tenant-wide assignment idempotency constraints reject duplicates.
+- Reward eligibility outbox idempotency is unique per tenant.
+- A database transaction containing both an approved submission and its outbox event rolls back both writes together.
+
+Run with Java 21 and Docker available:
+
+```bash
+mvn -pl numou-crowdsource-postgres-adapter -am test
+```
+
+The Testcontainers suite is configured to skip when Docker is unavailable. These tests exercise PostgreSQL schema constraints and transaction semantics; they do not yet boot Quarkus or exercise Hibernate Reactive Panache adapters end-to-end. Adapter-level tests and concurrent multi-connection race tests remain follow-up work.
 ## Remaining quality gates and next slices
 - PostgreSQL integration tests are still required for task-capacity races, idempotency races, tenant isolation, review/approval rollback, and outbox recovery. Maven compilation and live database tests have not yet been run for the adapter additions; do not treat the adapter as production-verified.
 - Resubmission after revision, assignment expiry/release workers, and dispute/appeal lifecycle remain future slices.

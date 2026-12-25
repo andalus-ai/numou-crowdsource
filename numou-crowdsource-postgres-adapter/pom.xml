@@ -9,7 +9,12 @@
   </parent>
   <artifactId>numou-crowdsource-postgres-adapter</artifactId>
   <name>Numou Crowdsource - PostgreSQL Adapter</name>
-  <properties><quarkus.platform.version>4.0.2</quarkus.platform.version></properties>
+  <properties>
+    <quarkus.platform.version>4.0.2</quarkus.platform.version>
+    <testcontainers.version>1.20.4</testcontainers.version>
+    <postgresql.version>42.7.4</postgresql.version>
+    <flyway.version>10.20.1</flyway.version>
+  </properties>
   <dependencyManagement>
     <dependencies>
       <dependency>
@@ -38,9 +43,53 @@
       <scope>provided</scope>
     </dependency>
     <dependency>
-      <groupId>io.quarkus</groupId>
-      <artifactId>quarkus-jackson</artifactId>
-      <scope>provided</scope>
+      <groupId>tech.kayys.numou</groupId>
+      <artifactId>numou-crowdsource-postgres-schema</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-core</artifactId>
+      <version>${flyway.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-database-postgresql</artifactId>
+      <version>${flyway.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+      <version>${postgresql.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${testcontainers.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>postgresql</artifactId>
+      <version>${testcontainers.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
     </dependency>
   </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
 </project>
