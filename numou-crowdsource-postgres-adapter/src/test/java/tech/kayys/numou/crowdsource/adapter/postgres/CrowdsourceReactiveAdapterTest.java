@@ -182,7 +182,7 @@ class CrowdsourceReactiveAdapterTest {
         CrowdSubmission approved = submitted.review(SubmissionStatus.APPROVED,
                 "approved", "reviewer-rollback", NOW.plusSeconds(10));
 
-        Panache.withTransaction(() -> assignments.findActiveByTenantTaskAndParticipant(
+        boolean rolledBack = Panache.withTransaction(() -> assignments.findActiveByTenantTaskAndParticipant(
                         TenantId.of(tenant), taskId, "party-rollback")
                 .onItem().transformToUni(optional -> assignments.save(
                         optional.orElseThrow().complete(NOW.plusSeconds(10))))
@@ -190,8 +190,10 @@ class CrowdsourceReactiveAdapterTest {
                 .onItem().transformToUni(ignored -> outbox.appendApprovedSubmission(
                         TenantId.of(tenant), submissionId, taskId, "party-rollback",
                         "reward-policy-v1", NOW.plusSeconds(10))))
-                .onFailure().recoverWithItem(ignored -> null)
+                .replaceWith(false)
+                .onFailure().recoverWithItem(true)
                 .await().indefinitely();
+        assertTrue(rolledBack, "conflicting outbox append must fail and roll back the transaction");
 
         CrowdTaskAssignment afterRollback = Panache.withSession(() -> assignments
                 .findByTenantAndId(TenantId.of(tenant), assignmentId))
