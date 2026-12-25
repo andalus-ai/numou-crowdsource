@@ -35,3 +35,11 @@ This repository owns the standalone Numou Crowdsource capability: campaigns, tas
 
 ## Quality gates
 Test lifecycle invariants, tenant isolation, task-capacity races, duplicate commands, review replay, rollback, and reward handoff recovery. Never claim tests/builds passed unless run.
+
+
+## PostgreSQL integration tests
+- Keep schema tests running against a real PostgreSQL Testcontainers instance, not H2.
+- Test migration application, composite tenant foreign keys, active assignment/idempotency uniqueness, tenant-scoped outbox idempotency, and transaction rollback across submission plus outbox.
+- Run `mvn -pl numou-crowdsource-postgres-adapter -am test` with Java 21 and Docker.
+- Testcontainers may skip when Docker is unavailable; report that as skipped, not passed.
+- Schema integration tests do not replace Quarkus/Hibernate Reactive adapter tests or multi-connection concurrency tests.
