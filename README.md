@@ -70,8 +70,17 @@ The schema suite is configured to skip when Docker is unavailable. A separate Qu
 
 SubmissionApplicationService is currently a framework-neutral application class constructed from ports; the Quarkus adapter tests do not yet invoke it. A real integration test requires production composition for Foundation ExecutionContextProvider, Crowdsource ParticipantContext and ReviewerContext, and the actual Foundation UnitOfWork implementation. This repository currently has no declared production composition module supplying those beans. Do not solve this with a test-only UnitOfWork that merely wraps Panache.withTransaction; that would test a substitute rather than the Foundation integration contract.
 
-The next implementation slice is to define the production composition boundary for these context ports and the Foundation transaction adapter, then test approval, rollback, and concurrent review through the actual application service. Party identity must come from trusted authentication/identity context; never infer Party IDs from generic Foundation ActorId.
+The production composition boundary now exists in `numou-crowdsource-quarkus`. It wires the framework-neutral application services to the PostgreSQL adapters and reuses Core's `PgUnitOfWork`. The host must supply trusted CDI beans for Foundation `ExecutionContextProvider` and Crowdsource `ParticipantContext`/`ReviewerContext`; no tenant or Party identity fallback is provided. Party identity must come from trusted authentication/identity context; never infer Party IDs from generic Foundation ActorId.
 
 
 ## Review concurrency
 SubmissionRepository exposes a dedicated tenant-scoped `findForReviewByTenantAndId` operation. The PostgreSQL adapter acquires a pessimistic write lock on the tenant-composite submission key; SubmissionApplicationService uses this operation inside its Foundation UnitOfWork before deriving a review decision. This serializes competing review decisions so a second reviewer observes the first committed state instead of approving/rejecting from a stale SUBMITTED snapshot. The Quarkus adapter suite includes a concurrent decision test for this lock contract. This test exercises the repository/transaction behavior directly; full SubmissionApplicationService integration still depends on production composition for trusted execution and Party identity contexts plus the Foundation UnitOfWork bean.
+
+
+## Quarkus production composition
+
+The `numou-crowdsource-quarkus` module provides CDI producers for the campaign, task participation, and submission application services. It reuses the existing PostgreSQL adapter beans and Core's `numou-aggregate-persistence` `PgUnitOfWork` implementation, which delegates to Hibernate Reactive Panache transactions.
+
+The host application must provide trusted CDI implementations of Foundation `ExecutionContextProvider` and Crowdsource `ParticipantContext` and `ReviewerContext`. The module deliberately has no default tenant or Party identity provider: missing trust-boundary beans should fail CDI startup rather than silently use anonymous identities or infer Party IDs from `ActorId`.
+
+This is a composition boundary, not an authentication adapter. The host remains responsible for mapping its authenticated principal and authorization decisions to Party IDs and the canonical Foundation execution context. Full application-service integration tests using these production beans remain a required gate; Maven compilation and Quarkus/Testcontainers tests have not been run in this environment.
