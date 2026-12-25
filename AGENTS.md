@@ -54,3 +54,10 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 - These tests are separate from `CrowdsourcePostgresSchemaTest`; both suites use PostgreSQL, not H2.
 - Run with `mvn -pl numou-crowdsource-postgres-adapter -am test`, Java 21, Docker, and resolvable Numou Core/Foundation snapshot artifacts.
 - Do not claim tests passed until Maven and Docker-backed tests have actually run.
+
+
+## Application-service integration boundary
+- SubmissionApplicationService is framework-neutral and is not yet invoked by the Quarkus adapter test.
+- A real application-service integration test requires production wiring for Foundation ExecutionContextProvider, Crowdsource ParticipantContext and ReviewerContext, and Foundation UnitOfWork.
+- Do not add a test-only UnitOfWork that reimplements the production transaction boundary. Define and test the real composition boundary first.
+- Party IDs must come from trusted identity context, not Foundation ActorId unless an explicit validated mapping contract exists.
