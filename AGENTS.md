@@ -29,7 +29,9 @@ This repository owns the standalone Numou Crowdsource capability: campaigns, tas
 ## Persistence adapter status
 - Campaign and task repositories are implemented with Hibernate Reactive Panache and the schema's `(tenant_id, id)` composite key.
 - The adapter uses the Quarkus 4.0.2 BOM aligned with Numou Core.
-- Assignment, submission, and outbox adapters are not yet implemented. Do not claim full persistence coverage until those ports and concurrency/integration tests are complete.
+- Assignment claims use a transaction-scoped PostgreSQL advisory lock for `(tenant, idempotency_key)`, then a `PESSIMISTIC_WRITE` lock on the tenant-scoped task row before checking active capacity.
+- Assignment persistence is implemented; submission and outbox adapters remain outstanding.
+- Do not claim full persistence coverage until PostgreSQL concurrency/integration tests are complete.
 
 ## Quality gates
 Test lifecycle invariants, tenant isolation, task-capacity races, duplicate commands, review replay, rollback, and reward handoff recovery. Never claim tests/builds passed unless run.
