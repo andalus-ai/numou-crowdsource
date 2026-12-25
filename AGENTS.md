@@ -23,7 +23,13 @@ This repository owns the standalone Numou Crowdsource capability: campaigns, tas
 ## Modules
 - numou-crowdsource-domain: pure campaign, task, and submission domain.
 - numou-crowdsource-application: reactive use cases and outbound ports.
-- numou-crowdsource-postgres-schema: versioned PostgreSQL migrations; not a substitute for repository adapters.
+- numou-crowdsource-postgres-schema: versioned PostgreSQL migrations.
+- numou-crowdsource-postgres-adapter: Hibernate Reactive Panache mappings and tenant-scoped campaign/task repository adapters.
+
+## Persistence adapter status
+- Campaign and task repositories are implemented with Hibernate Reactive Panache and the schema's `(tenant_id, id)` composite key.
+- The adapter uses the Quarkus 4.0.2 BOM aligned with Numou Core.
+- Assignment, submission, and outbox adapters are not yet implemented. Do not claim full persistence coverage until those ports and concurrency/integration tests are complete.
 
 ## Quality gates
 Test lifecycle invariants, tenant isolation, task-capacity races, duplicate commands, review replay, rollback, and reward handoff recovery. Never claim tests/builds passed unless run.

@@ -32,9 +32,9 @@ Important adapter invariants:
 - `row_version` columns are reserved for optimistic concurrency in adapters; do not silently ignore stale updates.
 - Party, Document, Finance, and Gamelan remain external capability references; there are deliberately no cross-capability foreign keys.
 
-This is the schema/migration baseline, not yet a complete Hibernate Reactive repository adapter. The next adapter slice must implement the application ports against these tables and run PostgreSQL integration tests.
+The PostgreSQL adapter module currently implements tenant-scoped campaign and task persistence with Hibernate Reactive Panache. Assignment claiming, submission persistence, and transactional outbox adapters remain the next implementation slice; do not treat this partial adapter as a production-complete persistence layer.
 
 ## Next slices
-1. Hibernate Reactive persistence adapters and atomic claim/outbox implementations.
+1. Assignment, submission, and transactional outbox adapters with atomic claim handling and PostgreSQL integration tests.
 2. Resubmission after revision, assignment expiry/release workers, and dispute/appeal lifecycle.
 3. PostgreSQL integration tests for tenant isolation, capacity races, duplicate commands, rollback, and reward handoff recovery.
