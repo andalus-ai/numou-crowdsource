@@ -61,3 +61,6 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 - A real application-service integration test requires production wiring for Foundation ExecutionContextProvider, Crowdsource ParticipantContext and ReviewerContext, and Foundation UnitOfWork.
 - Do not add a test-only UnitOfWork that reimplements the production transaction boundary. Define and test the real composition boundary first.
 - Party IDs must come from trusted identity context, not Foundation ActorId unless an explicit validated mapping contract exists.
+
+- Review decisions must load the submission through `findForReviewByTenantAndId` inside the active Foundation UnitOfWork. PostgreSQL must acquire a pessimistic write lock on the tenant-composite submission row before domain review validation; do not use an unlocked read followed by save for review decisions.
+- Keep optimistic `row_version` as a secondary stale-write safeguard even when the normal review path takes a pessimistic lock.
