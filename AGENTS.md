@@ -24,14 +24,15 @@ This repository owns the standalone Numou Crowdsource capability: campaigns, tas
 - numou-crowdsource-domain: pure campaign, task, and submission domain.
 - numou-crowdsource-application: reactive use cases and outbound ports.
 - numou-crowdsource-postgres-schema: versioned PostgreSQL migrations.
-- numou-crowdsource-postgres-adapter: Hibernate Reactive Panache mappings and tenant-scoped campaign/task repository adapters.
+- numou-crowdsource-postgres-adapter: Hibernate Reactive Panache campaign, task, assignment, submission, and outbox adapters.
 
 ## Persistence adapter status
-- Campaign and task repositories are implemented with Hibernate Reactive Panache and the schema's `(tenant_id, id)` composite key.
-- The adapter uses the Quarkus 4.0.2 BOM aligned with Numou Core.
-- Assignment claims use a transaction-scoped PostgreSQL advisory lock for `(tenant, idempotency_key)`, then a `PESSIMISTIC_WRITE` lock on the tenant-scoped task row before checking active capacity.
-- Assignment persistence is implemented; submission and outbox adapters remain outstanding.
-- Do not claim full persistence coverage until PostgreSQL concurrency/integration tests are complete.
+- Campaign and task repositories use tenant-scoped composite keys.
+- Assignment claims serialize tenant/idempotency-key retries with a transaction-scoped PostgreSQL advisory lock, then lock the tenant-scoped task row before checking active capacity.
+- Submission persistence stores Document IDs as JSONB references and scopes lookups by the tenant-composite key.
+- Reward eligibility writes a versioned JSONB outbox event with a deterministic event ID and tenant-scoped idempotency key.
+- All adapters participate in the caller's Foundation UnitOfWork. No adapter opens or commits a separate transaction.
+- Adapter code and mappings have not yet been verified by a Maven build or live PostgreSQL integration suite. Do not claim production readiness until those gates pass.
 
 ## Quality gates
-Test lifecycle invariants, tenant isolation, task-capacity races, duplicate commands, review replay, rollback, and reward handoff recovery. Never claim tests/builds passed unless run.
+Test lifecycle invariants, tenant isolation, task-capacity races, duplicate commands, review replay, approval/outbox rollback, optimistic concurrency, and reward handoff recovery. Never claim tests/builds passed unless run.
