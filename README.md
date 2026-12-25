@@ -32,9 +32,9 @@ Important adapter invariants:
 - `row_version` columns are reserved for optimistic concurrency in adapters; do not silently ignore stale updates.
 - Party, Document, Finance, and Gamelan remain external capability references; there are deliberately no cross-capability foreign keys.
 
-The PostgreSQL adapter module currently implements tenant-scoped campaign and task persistence with Hibernate Reactive Panache. Assignment claiming, submission persistence, and transactional outbox adapters remain the next implementation slice; do not treat this partial adapter as a production-complete persistence layer.
+The PostgreSQL adapter module currently implements tenant-scoped campaign and task persistence with Hibernate Reactive Panache. Assignment claiming now has a dedicated adapter using a transaction-scoped PostgreSQL advisory lock for tenant-wide idempotency, followed by a pessimistic task-row lock before capacity checks. Submission and transactional outbox adapters remain outstanding; do not treat this partial adapter as production-complete.
 
 ## Next slices
-1. Assignment, submission, and transactional outbox adapters with atomic claim handling and PostgreSQL integration tests.
+1. Submission and transactional outbox adapters, plus PostgreSQL integration tests for tenant isolation, idempotency races, and capacity races.
 2. Resubmission after revision, assignment expiry/release workers, and dispute/appeal lifecycle.
 3. PostgreSQL integration tests for tenant isolation, capacity races, duplicate commands, rollback, and reward handoff recovery.
