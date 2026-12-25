@@ -7,6 +7,7 @@ import io.quarkus.hibernate.reactive.panache.Panache;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.smallrye.mutiny.Uni;
+import io.smallrye.mutiny.tuples.Tuple2;
 import jakarta.inject.Inject;
 import java.time.Instant;
 import java.util.List;
@@ -14,7 +15,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import tech.kayys.numou.crowdsource.domain.AssignmentStatus;
 import tech.kayys.numou.crowdsource.domain.CampaignStatus;
+import tech.kayys.numou.crowdsource.domain.CrowdTaskAssignment;
 import tech.kayys.numou.crowdsource.domain.CrowdSubmission;
 import tech.kayys.numou.crowdsource.domain.SubmissionStatus;
 import tech.kayys.numou.crowdsource.domain.TaskStatus;
@@ -27,6 +30,9 @@ class CrowdsourceReactiveAdapterTest {
 
     @Inject
     SubmissionRepositoryAdapter submissions;
+
+    @Inject
+    AssignmentRepositoryAdapter assignments;
 
     @Inject
     RewardEligibilityOutboxAdapter outbox;
@@ -87,7 +93,72 @@ class CrowdsourceReactiveAdapterTest {
         assertEquals(taskId.toString(), event.payload.get("taskId"));
     }
 
+
+    @Test
+    void concurrentClaimsCannotExceedTaskCapacity() {
+        UUID tenant = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        persistTask(tenant, campaignId, taskId, 1);
+
+        CrowdTaskAssignment first = proposedClaim(tenant, taskId, "party-a", "claim-a");
+        CrowdTaskAssignment second = proposedClaim(tenant, taskId, "party-b", "claim-b");
+
+        Uni<String> firstAttempt = claim(first).onItem().transform(ignored -> "claimed")
+                .onFailure().recoverWithItem(failure -> "rejected");
+        Uni<String> secondAttempt = claim(second).onItem().transform(ignored -> "claimed")
+                .onFailure().recoverWithItem(failure -> "rejected");
+
+        Tuple2<String, String> outcomes = Uni.combine().all().unis(firstAttempt, secondAttempt)
+                .asTuple().await().indefinitely();
+
+        assertEquals(1, List.of(outcomes.getItem1(), outcomes.getItem2()).stream()
+                .filter("claimed"::equals).count());
+        long persisted = Panache.withSession(() -> assignments.count(
+                "key.tenantId = ?1 and taskId = ?2 and status in (?3, ?4)",
+                tenant, taskId, AssignmentStatus.CLAIMED, AssignmentStatus.SUBMITTED))
+                .await().indefinitely();
+        assertEquals(1L, persisted);
+    }
+
+    @Test
+    void concurrentRetryWithSameIdempotencyKeyReturnsOriginalAssignment() {
+        UUID tenant = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        persistTask(tenant, campaignId, taskId, 1);
+
+        CrowdTaskAssignment first = proposedClaim(tenant, taskId, "party-a", "same-key");
+        CrowdTaskAssignment retry = proposedClaim(tenant, taskId, "party-a", "same-key");
+
+        Tuple2<CrowdTaskAssignment, CrowdTaskAssignment> results = Uni.combine().all()
+                .unis(claim(first), claim(retry)).asTuple().await().indefinitely();
+
+        assertEquals(first.id(), results.getItem1().id());
+        assertEquals(first.id(), results.getItem2().id());
+        long persisted = Panache.withSession(() -> assignments.count(
+                "key.tenantId = ?1 and taskId = ?2 and status in (?3, ?4)",
+                tenant, taskId, AssignmentStatus.CLAIMED, AssignmentStatus.SUBMITTED))
+                .await().indefinitely();
+        assertEquals(1L, persisted);
+    }
+
+    private Uni<CrowdTaskAssignment> claim(CrowdTaskAssignment assignment) {
+        return Panache.withTransaction(() -> assignments.claimAtomically(assignment, 1));
+    }
+
+    private static CrowdTaskAssignment proposedClaim(UUID tenant, UUID taskId,
+            String participant, String idempotencyKey) {
+        return new CrowdTaskAssignment(UUID.randomUUID(), TenantId.of(tenant), taskId,
+                participant, idempotencyKey, NOW, NOW.plusSeconds(1800),
+                AssignmentStatus.CLAIMED, NOW);
+    }
+
     private static void persistTask(UUID tenantId, UUID campaignId, UUID taskId) {
+        persistTask(tenantId, campaignId, taskId, 2);
+    }
+
+    private static void persistTask(UUID tenantId, UUID campaignId, UUID taskId, int capacity) {
         CampaignEntity campaign = new CampaignEntity();
         campaign.key = new TenantScopedId(tenantId, campaignId);
         campaign.ownerPartyId = "owner-party";
@@ -104,7 +175,7 @@ class CrowdsourceReactiveAdapterTest {
         task.campaignId = campaignId;
         task.title = "Integration task";
         task.description = "";
-        task.capacity = 2;
+        task.capacity = capacity;
         task.rewardPolicyId = "reward-policy-v1";
         task.opensAt = NOW.minusSeconds(60);
         task.closesAt = NOW.plusSeconds(1800);
