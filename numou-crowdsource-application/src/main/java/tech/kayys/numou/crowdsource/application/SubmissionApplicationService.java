@@ -74,7 +74,7 @@ public final class SubmissionApplicationService {
         return unitOfWork.execute(() -> Uni.createFrom().deferred(() -> {
             String reviewerPartyId = reviewers.requiredReviewerPartyId();
             var tenantId = executionContext.requireTenant();
-            return submissions.findByTenantAndId(tenantId, submissionId)
+            return submissions.findForReviewByTenantAndId(tenantId, submissionId)
                     .onItem().transform(optional -> optional.orElseThrow(
                             () -> new IllegalArgumentException("Submission not found")))
                     .onItem().transformToUni(current -> {
