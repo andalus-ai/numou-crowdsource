@@ -25,7 +25,7 @@ This repository owns the standalone Numou Crowdsource capability: campaigns, tas
 - numou-crowdsource-application: reactive use cases and outbound ports.
 - numou-crowdsource-postgres-schema: versioned PostgreSQL migrations.
 - numou-crowdsource-postgres-adapter: Hibernate Reactive Panache campaign, task, assignment, submission, and outbox adapters.
-- numou-crowdsource-quarkus: CDI composition of application services with the PostgreSQL adapters and Core Foundation transaction implementation.
+- numou-crowdsource-quarkus: CDI composition of application services with the PostgreSQL adapters and Core Foundation transaction implementation; includes Testcontainers-backed application-service integration tests.
 
 ## Persistence adapter status
 - Campaign and task repositories use tenant-scoped composite keys.
@@ -58,8 +58,8 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 
 
 ## Application-service integration boundary
-- SubmissionApplicationService is framework-neutral and is not yet invoked by the Quarkus adapter test.
-- A real application-service integration test requires production wiring for Foundation ExecutionContextProvider, Crowdsource ParticipantContext and ReviewerContext, and Foundation UnitOfWork.
+- SubmissionApplicationService remains framework-neutral. Its production composition and service-level approval/rollback tests live in `numou-crowdsource-quarkus`, not in the lower-level PostgreSQL adapter test module.
+- Application-service integration tests must exercise production wiring for Foundation ExecutionContextProvider, Crowdsource ParticipantContext and ReviewerContext, and the Core Foundation UnitOfWork.
 - Do not add a test-only UnitOfWork that reimplements the production transaction boundary. Define and test the real composition boundary first.
 - Party IDs must come from trusted identity context, not Foundation ActorId unless an explicit validated mapping contract exists.
 
@@ -76,4 +76,4 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 - Do not provide anonymous/default tenant or Party identity beans. Missing trust-boundary dependencies should fail application startup.
 - Never infer a Party ID from Foundation `ActorId`, an unverified request header, or a user-controlled field.
 - The composition module must not own authentication, authorization policy, Party identity persistence, or transaction semantics.
-- Full application-service integration tests using the production composition and Core `PgUnitOfWork` remain a quality gate. Do not claim them complete based only on repository-level adapter tests.
+- The Quarkus composition module includes application-service approval and rollback tests using the production CDI composition and Core `PgUnitOfWork`. They are authored but unexecuted; treat successful Java 21 Maven compilation and Docker-backed execution as required quality gates.
