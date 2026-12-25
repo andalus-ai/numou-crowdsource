@@ -145,6 +145,48 @@ class CrowdsourceReactiveAdapterTest {
 
 
     @Test
+    void concurrentReviewDecisionsSerializeOnTenantScopedSubmissionLock() {
+        UUID tenant = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID submissionId = UUID.randomUUID();
+        persistTask(tenant, campaignId, taskId);
+
+        CrowdSubmission submitted = new CrowdSubmission(
+                submissionId, TenantId.of(tenant), taskId, "party-review-lock",
+                List.of("document-review-lock"), "review me", NOW, NOW,
+                SubmissionStatus.SUBMITTED, null, null);
+        Panache.withTransaction(() -> submissions.save(submitted)).await().indefinitely();
+
+        Uni<String> approve = reviewWithLock(tenant, submissionId, SubmissionStatus.APPROVED, "reviewer-a");
+        Uni<String> reject = reviewWithLock(tenant, submissionId, SubmissionStatus.REJECTED, "reviewer-b");
+        Tuple2<String, String> results = Uni.combine().all().unis(approve, reject)
+                .asTuple().await().indefinitely();
+
+        assertEquals(1L, List.of(results.getItem1(), results.getItem2()).stream()
+                .filter("reviewed"::equals).count());
+        CrowdSubmission finalState = Panache.withSession(() -> submissions
+                .findByTenantAndId(TenantId.of(tenant), submissionId))
+                .await().indefinitely().orElseThrow();
+        assertTrue(finalState.status() == SubmissionStatus.APPROVED
+                || finalState.status() == SubmissionStatus.REJECTED);
+    }
+
+    private Uni<String> reviewWithLock(UUID tenant, UUID submissionId,
+            SubmissionStatus decision, String reviewerPartyId) {
+        return Panache.withTransaction(() -> submissions
+                .findForReviewByTenantAndId(TenantId.of(tenant), submissionId)
+                .onItem().transformToUni(optional -> {
+                    CrowdSubmission current = optional.orElseThrow();
+                    CrowdSubmission reviewed = current.review(decision, "concurrent review",
+                            reviewerPartyId, NOW.plusSeconds(10));
+                    return submissions.save(reviewed);
+                }))
+                .replaceWith("reviewed")
+                .onFailure().recoverWithItem("conflict");
+    }
+
+    @Test
     void approvalWritesRollbackWhenRewardOutboxAppendFails() {
         UUID tenant = UUID.randomUUID();
         UUID campaignId = UUID.randomUUID();
