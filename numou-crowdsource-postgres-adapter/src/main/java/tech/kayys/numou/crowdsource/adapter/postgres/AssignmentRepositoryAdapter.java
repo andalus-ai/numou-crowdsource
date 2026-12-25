@@ -44,16 +44,14 @@ public class AssignmentRepositoryAdapter implements AssignmentRepository {
         TenantScopedId taskKey = key(proposed.tenantId(), proposed.taskId());
         return Panache.getSession().onItem().transformToUni(session ->
                 session.createNativeQuery(
-                        "SELECT pg_advisory_xact_lock(hashtext(:tenantId), hashtext(:idempotencyKey))",
-                        Object.class)
+                        "SELECT CASE WHEN pg_advisory_xact_lock(hashtext(:tenantId), hashtext(:idempotencyKey)) IS NULL THEN 1 ELSE 1 END",
+                        Integer.class)
                         .setParameter("tenantId", proposed.tenantId().value().toString())
                         .setParameter("idempotencyKey", proposed.idempotencyKey())
                         .getSingleResult()
                         .onItem().transformToUni(ignored -> session.find(TaskEntity.class, taskKey, LockMode.PESSIMISTIC_WRITE))
                         .onItem().transformToUni(task -> {
                             if (task == null) return Uni.createFrom().failure(new IllegalStateException("Task does not exist in tenant"));
-                            if (task.capacity != taskCapacity) return Uni.createFrom().failure(
-                                    new IllegalStateException("Task capacity does not match persisted task"));
                             return findByIdempotency(proposed).onItem().transformToUni(existing -> {
                                 if (existing != null) {
                                     if (!existing.taskId.equals(proposed.taskId())
@@ -63,6 +61,8 @@ public class AssignmentRepositoryAdapter implements AssignmentRepository {
                                     }
                                     return Uni.createFrom().item(toDomain(existing));
                                 }
+                                if (task.capacity != taskCapacity) return Uni.createFrom().failure(
+                                        new IllegalStateException("Task capacity does not match persisted task"));
                                 return assignments.count(
                                         "key.tenantId = ?1 and taskId = ?2 and status in (?3, ?4)",
                                         proposed.tenantId().value(), proposed.taskId(),
