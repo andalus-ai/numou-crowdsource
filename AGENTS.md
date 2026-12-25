@@ -49,8 +49,8 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 
 ## Quarkus/Hibernate Reactive adapter tests
 - `CrowdsourceReactiveAdapterTest` boots the Quarkus application against a PostgreSQL 16 Testcontainers instance and applies the production Flyway migration before startup.
-- It verifies SubmissionRepositoryAdapter JSONB evidence-reference round-tripping, tenant-scoped lookup isolation, and reward eligibility outbox JSONB persistence/idempotent replay.
+- It verifies SubmissionRepositoryAdapter JSONB evidence-reference round-tripping, tenant-scoped lookup isolation, reward eligibility outbox JSONB persistence/idempotent replay, concurrent capacity-one claims, concurrent same-key claim retries, and transaction rollback when a reward-outbox append conflicts.
+- The rollback test drives the persistence adapters in one transaction; application-service-level review integration and concurrent review/optimistic-lock behavior remain explicit quality gates.
 - These tests are separate from `CrowdsourcePostgresSchemaTest`; both suites use PostgreSQL, not H2.
-- They do not yet prove concurrent task-capacity/idempotency races or review-service approval rollback. Those remain explicit quality gates.
 - Run with `mvn -pl numou-crowdsource-postgres-adapter -am test`, Java 21, Docker, and resolvable Numou Core/Foundation snapshot artifacts.
 - Do not claim tests passed until Maven and Docker-backed tests have actually run.
