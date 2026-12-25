@@ -1,9 +1,11 @@
 package tech.kayys.numou.crowdsource.adapter.postgres;
 
+import io.quarkus.hibernate.reactive.panache.Panache;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.util.Optional;
 import java.util.UUID;
+import org.hibernate.LockMode;
 import tech.kayys.numou.crowdsource.application.port.SubmissionRepository;
 import tech.kayys.numou.crowdsource.domain.CrowdSubmission;
 import tech.kayys.numou.foundation.domain.tenant.TenantId;
@@ -19,6 +21,14 @@ public class SubmissionRepositoryAdapter implements SubmissionRepository {
     @Override
     public Uni<Optional<CrowdSubmission>> findByTenantAndId(TenantId tenantId, UUID submissionId) {
         return repository.findById(key(tenantId, submissionId))
+                .onItem().transform(entity -> Optional.ofNullable(entity).map(SubmissionRepositoryAdapter::toDomain));
+    }
+
+    @Override
+    public Uni<Optional<CrowdSubmission>> findForReviewByTenantAndId(TenantId tenantId, UUID submissionId) {
+        TenantScopedId id = key(tenantId, submissionId);
+        return Panache.getSession()
+                .onItem().transformToUni(session -> session.find(SubmissionEntity.class, id, LockMode.PESSIMISTIC_WRITE))
                 .onItem().transform(entity -> Optional.ofNullable(entity).map(SubmissionRepositoryAdapter::toDomain));
     }
 
