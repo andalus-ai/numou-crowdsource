@@ -82,7 +82,7 @@ class CrowdsourceReactiveAdapterTest {
 
         assertTrue(event != null);
         assertEquals("crowdsource.reward-eligibility.approved", event.eventType);
-        assertEquals("submissionId", event.payload.containsKey("submissionId") ? "submissionId" : "");
+        assertTrue(event.payload.containsKey("submissionId"));
         assertEquals(submissionId.toString(), event.payload.get("submissionId"));
         assertEquals(taskId.toString(), event.payload.get("taskId"));
     }
