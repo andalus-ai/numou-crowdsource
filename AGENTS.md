@@ -45,3 +45,12 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 - Testcontainers may skip when Docker is unavailable; report that as skipped, not passed.
 - Schema integration tests do not replace Quarkus/Hibernate Reactive adapter tests or multi-connection concurrency tests.
 Test lifecycle invariants, tenant isolation, task-capacity races, duplicate commands, review replay, approval/outbox rollback, optimistic concurrency, and reward handoff recovery. Never claim tests/builds passed unless run.
+
+
+## Quarkus/Hibernate Reactive adapter tests
+- `CrowdsourceReactiveAdapterTest` boots the Quarkus application against a PostgreSQL 16 Testcontainers instance and applies the production Flyway migration before startup.
+- It verifies SubmissionRepositoryAdapter JSONB evidence-reference round-tripping, tenant-scoped lookup isolation, and reward eligibility outbox JSONB persistence/idempotent replay.
+- These tests are separate from `CrowdsourcePostgresSchemaTest`; both suites use PostgreSQL, not H2.
+- They do not yet prove concurrent task-capacity/idempotency races or review-service approval rollback. Those remain explicit quality gates.
+- Run with `mvn -pl numou-crowdsource-postgres-adapter -am test`, Java 21, Docker, and resolvable Numou Core/Foundation snapshot artifacts.
+- Do not claim tests passed until Maven and Docker-backed tests have actually run.
