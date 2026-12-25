@@ -8,6 +8,7 @@ import io.quarkus.hibernate.reactive.panache.Panache;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.smallrye.mutiny.Uni;
+import io.smallrye.mutiny.tuples.Tuple2;
 import jakarta.inject.Inject;
 import java.time.Instant;
 import java.util.List;
@@ -101,6 +102,32 @@ class SubmissionApplicationServiceIntegrationTest {
 
         assertEquals(AssignmentStatus.SUBMITTED, unchangedAssignment.status());
         assertEquals(SubmissionStatus.SUBMITTED, unchangedSubmission.status());
+    }
+
+
+    @Test
+    void competingApplicationServiceReviewDecisionsSerializeOnTheSubmissionRow() {
+        Fixture fixture = seedSubmittedWork();
+
+        Uni<String> approve = submissions.review(fixture.submissionId(),
+                SubmissionStatus.APPROVED, "approve", NOW.plusSeconds(30))
+                .onItem().transform(ignored -> "reviewed")
+                .onFailure().recoverWithItem("conflict");
+        Uni<String> reject = submissions.review(fixture.submissionId(),
+                SubmissionStatus.REJECTED, "reject", NOW.plusSeconds(30))
+                .onItem().transform(ignored -> "reviewed")
+                .onFailure().recoverWithItem("conflict");
+
+        Tuple2<String, String> outcomes = Uni.combine().all().unis(approve, reject)
+                .asTuple().await().indefinitely();
+        assertEquals(1L, List.of(outcomes.getItem1(), outcomes.getItem2()).stream()
+                .filter("reviewed"::equals).count());
+
+        CrowdSubmission finalState = Panache.withSession(() -> submissionRepository
+                .findByTenantAndId(TENANT, fixture.submissionId()))
+                .await().indefinitely().orElseThrow();
+        assertTrue(finalState.status() == SubmissionStatus.APPROVED
+                || finalState.status() == SubmissionStatus.REJECTED);
     }
 
     private Fixture seedSubmittedWork() {
