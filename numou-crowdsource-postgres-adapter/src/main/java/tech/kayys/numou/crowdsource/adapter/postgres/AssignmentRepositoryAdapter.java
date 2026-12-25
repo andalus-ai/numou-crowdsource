@@ -43,14 +43,17 @@ public class AssignmentRepositoryAdapter implements AssignmentRepository {
         }
         TenantScopedId taskKey = key(proposed.tenantId(), proposed.taskId());
         return Panache.getSession().onItem().transformToUni(session ->
-                session.find(TaskEntity.class, taskKey, LockMode.PESSIMISTIC_WRITE)
+                session.createNativeQuery(
+                        "SELECT pg_advisory_xact_lock(hashtext(:tenantId), hashtext(:idempotencyKey))",
+                        Object.class)
+                        .setParameter("tenantId", proposed.tenantId().value().toString())
+                        .setParameter("idempotencyKey", proposed.idempotencyKey())
+                        .getSingleResult()
+                        .onItem().transformToUni(ignored -> session.find(TaskEntity.class, taskKey, LockMode.PESSIMISTIC_WRITE))
                         .onItem().transformToUni(task -> {
-                            if (task == null) {
-                                return Uni.createFrom().failure(new IllegalStateException("Task does not exist in tenant"));
-                            }
-                            if (task.capacity != taskCapacity) {
-                                return Uni.createFrom().failure(new IllegalStateException("Task capacity does not match persisted task"));
-                            }
+                            if (task == null) return Uni.createFrom().failure(new IllegalStateException("Task does not exist in tenant"));
+                            if (task.capacity != taskCapacity) return Uni.createFrom().failure(
+                                    new IllegalStateException("Task capacity does not match persisted task"));
                             return findByIdempotency(proposed).onItem().transformToUni(existing -> {
                                 if (existing != null) {
                                     if (!existing.taskId.equals(proposed.taskId())
@@ -65,16 +68,12 @@ public class AssignmentRepositoryAdapter implements AssignmentRepository {
                                         proposed.tenantId().value(), proposed.taskId(),
                                         AssignmentStatus.CLAIMED, AssignmentStatus.SUBMITTED)
                                         .onItem().transformToUni(activeCount -> {
-                                            if (activeCount >= taskCapacity) {
-                                                return Uni.createFrom().failure(new IllegalStateException("Task capacity exhausted"));
-                                            }
+                                            if (activeCount >= taskCapacity) return Uni.createFrom().failure(
+                                                    new IllegalStateException("Task capacity exhausted"));
                                             return findByActiveParticipant(proposed).onItem().transformToUni(active -> {
-                                                if (active != null) {
-                                                    return Uni.createFrom().failure(new IllegalStateException(
-                                                            "Participant already has an active assignment for this task"));
-                                                }
-                                                AssignmentEntity entity = fromDomain(proposed);
-                                                return assignments.persist(entity).replaceWith(proposed);
+                                                if (active != null) return Uni.createFrom().failure(
+                                                        new IllegalStateException("Participant already has an active assignment for this task"));
+                                                return assignments.persist(fromDomain(proposed)).replaceWith(proposed);
                                             });
                                         });
                             });
