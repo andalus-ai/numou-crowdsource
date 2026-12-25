@@ -14,6 +14,7 @@
     <module>numou-crowdsource-application</module>
     <module>numou-crowdsource-postgres-schema</module>
     <module>numou-crowdsource-postgres-adapter</module>
+    <module>numou-crowdsource-quarkus</module>
   </modules>
   <dependencyManagement><dependencies><dependency><groupId>org.junit</groupId><artifactId>junit-bom</artifactId><version>${junit.version}</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement>
   <build><pluginManagement><plugins>
