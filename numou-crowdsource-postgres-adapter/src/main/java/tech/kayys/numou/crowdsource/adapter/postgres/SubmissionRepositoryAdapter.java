@@ -51,6 +51,9 @@ public class SubmissionRepositoryAdapter implements SubmissionRepository {
             entity.reviewNote = submission.reviewNote();
             entity.reviewerPartyId = submission.reviewerPartyId();
             if (insert) return repository.persist(entity).replaceWith(submission);
+            // The entity is managed in the active Hibernate Reactive session.
+            // Mutating it is the update; returning the domain object alone would
+            // silently leave review decisions unpersisted.
             return Uni.createFrom().item(submission);
         });
     }
