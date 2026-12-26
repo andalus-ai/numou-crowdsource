@@ -29,6 +29,13 @@ public class AssignmentRepositoryAdapter implements AssignmentRepository {
     }
 
     @Override
+    public Uni<Optional<CrowdTaskAssignment>> findForUpdateByTenantAndId(TenantId tenantId, UUID assignmentId) {
+        return Panache.getSession().onItem().transformToUni(session ->
+                session.find(AssignmentEntity.class, key(tenantId, assignmentId), LockMode.PESSIMISTIC_WRITE))
+                .onItem().transform(entity -> Optional.ofNullable(entity).map(AssignmentRepositoryAdapter::toDomain));
+    }
+
+    @Override
     public Uni<Optional<CrowdTaskAssignment>> findActiveByTenantTaskAndParticipant(
             TenantId tenantId, UUID taskId, String participantPartyId) {
         return assignments.find(
