@@ -76,7 +76,7 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 ## Quarkus composition module
 
 - `numou-crowdsource-quarkus` is the production CDI composition boundary; keep application services framework-neutral.
-- It produces the existing campaign, task participation, and submission application services from repository/outbox ports.
+- It produces the campaign, task participation, submission, outbox dispatch, and dead-letter operations services from repository/outbox ports. The host must provide `OutboxOperationsAuthorization` for dead-letter inspection and replay.
 - Reuse Core's `numou-aggregate-persistence` `PgUnitOfWork` CDI bean. Do not add a Crowdsource-local UnitOfWork implementation or test-only transaction substitute.
 - The host must supply trusted CDI implementations of Foundation `ExecutionContextProvider` and Crowdsource `ParticipantContext` and `ReviewerContext`.
 - Do not provide anonymous/default tenant or Party identity beans. Missing trust-boundary dependencies should fail application startup.
@@ -93,7 +93,7 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 - Acknowledge, retry, and dead-letter only when the supplied worker ID still owns the lease; include tenant ID in every state mutation.
 - Delivery is at-least-once. Stable event IDs are the consumer deduplication key; do not claim exactly-once delivery.
 - The host provides `OutboxEventPublisher` and `OutboxOperationsAuthorization`. There is no permissive authorization fallback. Crowdsource owns the event contract and dispatch policy, not broker credentials, topology, or Finance settlement.
-- Automatic retry uses bounded exponential backoff and dead-letters after 12 failed attempts. `OutboxDeadLetterApplicationService` lists and replays events only within the current trusted tenant; inspect and replay permissions are separate host-owned checks. Replay is conditional on dead-letter state and records an opaque authenticated operator reference plus replay count/time audit fields.
+- Automatic retry uses bounded exponential backoff and dead-letters after 12 failed attempts. Apply V3 before using the replay audit fields. `OutboxDeadLetterApplicationService` lists and replays events only within the current trusted tenant; inspect and replay permissions are separate host-owned checks. Replay is conditional on dead-letter state and records an opaque authenticated operator reference plus replay count/time audit fields.
 - Adapter tests verify that concurrent claims and lease recovery remain within the requested tenant; composition tests invoke the dispatcher using the current trusted tenant and Core UnitOfWork. These tests are authored but unexecuted. Require Java 21, Docker, resolvable Numou Core snapshots, Maven compilation, and PostgreSQL-backed tests before production use.
 ## Assignment expiry worker
 
