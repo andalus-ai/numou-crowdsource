@@ -30,27 +30,24 @@ public final class OutboxDeadLetterApplicationService {
     public Uni<List<DeadLetterOutboxEntry>> list(int limit, Instant before) {
         if (limit < 1 || limit > 200)
             throw new IllegalArgumentException("limit must be between 1 and 200");
-        return unitOfWork.execute(() -> {
-            var tenantId = executionContext.requireTenant();
-            return authorization.requireInspectPermission(tenantId)
-                    .chain(() -> repository.findDeadLettered(tenantId, before, limit));
-        });
+        var tenantId = executionContext.requireTenant();
+        return authorization.requireInspectPermission(tenantId)
+                .chain(() -> unitOfWork.execute(() -> repository.findDeadLettered(tenantId, before, limit)));
     }
 
     public Uni<Void> replay(UUID eventId, Instant replayedAt) {
         Objects.requireNonNull(eventId, "eventId");
         Objects.requireNonNull(replayedAt, "replayedAt");
-        return unitOfWork.execute(() -> {
-            var tenantId = executionContext.requireTenant();
-            return authorization.requireReplayPermission(tenantId, eventId)
-                    .onItem().transformToUni(operatorReference -> {
-                        if (operatorReference == null || operatorReference.isBlank()
-                                || operatorReference.length() > 160) {
-                            return Uni.createFrom().failure(new IllegalStateException(
-                                    "Authorization provider returned an invalid operator reference"));
-                        }
-                        return repository.replay(tenantId, eventId, operatorReference, replayedAt);
-                    });
-        });
+        var tenantId = executionContext.requireTenant();
+        return authorization.requireReplayPermission(tenantId, eventId)
+                .onItem().transformToUni(operatorReference -> {
+                    if (operatorReference == null || operatorReference.isBlank()
+                            || operatorReference.length() > 160) {
+                        return Uni.createFrom().failure(new IllegalStateException(
+                                "Authorization provider returned an invalid operator reference"));
+                    }
+                    return unitOfWork.execute(() ->
+                            repository.replay(tenantId, eventId, operatorReference, replayedAt));
+                });
     }
 }
