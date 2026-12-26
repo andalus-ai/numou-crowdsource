@@ -17,6 +17,10 @@ import java.util.UUID;
  */
 public interface AssignmentRepository {
     Uni<Optional<CrowdTaskAssignment>> findByTenantAndId(TenantId tenantId, UUID assignmentId);
+
+    /** Loads a tenant-scoped assignment under a write lock for lifecycle transitions. */
+    Uni<Optional<CrowdTaskAssignment>> findForUpdateByTenantAndId(TenantId tenantId, UUID assignmentId);
+
     Uni<Optional<CrowdTaskAssignment>> findActiveByTenantTaskAndParticipant(
             TenantId tenantId, UUID taskId, String participantPartyId);
     Uni<CrowdTaskAssignment> claimAtomically(CrowdTaskAssignment proposed, int taskCapacity);
