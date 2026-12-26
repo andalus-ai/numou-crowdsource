@@ -9,6 +9,7 @@ import java.util.Objects;
 import tech.kayys.numou.crowdsource.application.port.OutboxDispatchRepository;
 import tech.kayys.numou.crowdsource.application.port.OutboxEventPublisher;
 import tech.kayys.numou.crowdsource.application.port.OutboxMessage;
+import tech.kayys.numou.foundation.application.context.ExecutionContextProvider;
 import tech.kayys.numou.foundation.application.transaction.UnitOfWork;
 
 /**
@@ -21,12 +22,14 @@ public final class OutboxDispatchService {
 
     private final OutboxDispatchRepository repository;
     private final OutboxEventPublisher publisher;
+    private final ExecutionContextProvider executionContext;
     private final UnitOfWork unitOfWork;
 
     public OutboxDispatchService(OutboxDispatchRepository repository,
-            OutboxEventPublisher publisher, UnitOfWork unitOfWork) {
+            OutboxEventPublisher publisher, ExecutionContextProvider executionContext, UnitOfWork unitOfWork) {
         this.repository = Objects.requireNonNull(repository);
         this.publisher = Objects.requireNonNull(publisher);
+        this.executionContext = Objects.requireNonNull(executionContext);
         this.unitOfWork = Objects.requireNonNull(unitOfWork);
     }
 
@@ -38,7 +41,8 @@ public final class OutboxDispatchService {
         if (leaseDuration.isZero() || leaseDuration.isNegative())
             throw new IllegalArgumentException("leaseDuration must be positive");
 
-        return unitOfWork.execute(() -> repository.claimDue(workerId, now, now.plus(leaseDuration), limit))
+        return unitOfWork.execute(() -> repository.claimDue(
+                        executionContext.requireTenant(), workerId, now, now.plus(leaseDuration), limit))
                 .onItem().transformToUni(messages -> deliverSequentially(messages, workerId, now));
     }
 

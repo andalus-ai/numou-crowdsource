@@ -20,7 +20,10 @@ public class OutboxDispatchRepositoryAdapter implements OutboxDispatchRepository
     }
 
     @Override
-    public Uni<List<OutboxMessage>> claimDue(String workerId, Instant now, Instant leaseUntil, int limit) {
+    public Uni<List<OutboxMessage>> claimDue(TenantId tenantId, String workerId, Instant now, Instant leaseUntil, int limit) {
+        if (tenantId == null) {
+            return Uni.createFrom().failure(new IllegalArgumentException("tenantId is required"));
+        }
         if (workerId == null || workerId.isBlank()) {
             return Uni.createFrom().failure(new IllegalArgumentException("workerId is required"));
         }
@@ -35,7 +38,8 @@ public class OutboxDispatchRepositoryAdapter implements OutboxDispatchRepository
                 WITH due AS (
                     SELECT id
                     FROM crowd_outbox_event
-                    WHERE published_at IS NULL
+                    WHERE tenant_id = :tenantId
+                      AND published_at IS NULL
                       AND dead_lettered_at IS NULL
                       AND available_at <= :now
                       AND (claimed_until IS NULL OR claimed_until <= :now)
@@ -48,10 +52,12 @@ public class OutboxDispatchRepositoryAdapter implements OutboxDispatchRepository
                        claimed_until = :leaseUntil
                   FROM due
                  WHERE event.id = due.id
+                   AND event.tenant_id = :tenantId
                 RETURNING event.*
                 """;
         return Panache.getSession().onItem().transformToUni(session ->
                 session.createNativeQuery(sql, OutboxEventEntity.class)
+                        .setParameter("tenantId", tenantId.value())
                         .setParameter("now", now)
                         .setParameter("batchLimit", limit)
                         .setParameter("workerId", workerId)

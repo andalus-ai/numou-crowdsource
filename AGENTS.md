@@ -12,7 +12,7 @@ This repository owns the standalone Numou Crowdsource capability: campaigns, tas
 - PostgreSQL claim adapters must reserve capacity under a task-row lock or equivalent atomic mechanism in the active UnitOfWork transaction. An unlocked count-then-insert is forbidden.
 - Enforce idempotency at the database boundary. Active assignment uniqueness and idempotency keys must survive concurrent requests and process restarts.
 - Outbox writes must join the same transaction as the domain state change. Use stable event versions and tenant-scoped idempotency keys.
-- Dispatch outbox rows with leases and `FOR UPDATE SKIP LOCKED`; never hold a database transaction open while calling a transport publisher.
+- Dispatch outbox rows only for the current trusted tenant from Foundation `ExecutionContextProvider`; include `tenant_id` in the claim CTE before `FOR UPDATE SKIP LOCKED`. Never claim across tenants or hold a database transaction open while calling a transport publisher.
 - Delivery is at-least-once. Consumers deduplicate by stable event ID; acknowledge/retry only when the current worker owns the lease. Dead-lettered events require explicit operational replay.
 - Expired assignments remain capacity-consuming until their state is transitioned to EXPIRED. Never infer expiration only from a timestamp in one query while leaving the row active.
 - Assignment expiry workers operate for one trusted tenant per Foundation execution context. Select due CLAIMED rows using `FOR UPDATE SKIP LOCKED` in the caller's UnitOfWork; never perform an unscoped tenant sweep.
@@ -88,13 +88,13 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 ## Outbox delivery rules
 
 - Apply V2 before using dispatch leasing; V1 remains the transactional append schema.
-- Claim rows in a short UnitOfWork using `FOR UPDATE SKIP LOCKED` and a durable lease. A lease expires and can be reclaimed after worker failure.
+- Resolve one tenant from the trusted Foundation execution context per dispatch invocation. Claim rows in a short UnitOfWork using both `tenant_id = :tenantId` and `FOR UPDATE SKIP LOCKED`, then persist a durable lease. A lease expires and can be reclaimed after worker failure. Do not add a global tenant sweep.
 - Never call an external broker/HTTP transport while holding the database transaction used to claim rows.
 - Acknowledge, retry, and dead-letter only when the supplied worker ID still owns the lease; include tenant ID in every state mutation.
 - Delivery is at-least-once. Stable event IDs are the consumer deduplication key; do not claim exactly-once delivery.
 - The host provides `OutboxEventPublisher`. Crowdsource owns the event contract and dispatch policy, not broker credentials, topology, or Finance settlement.
 - Automatic retry uses bounded exponential backoff and dead-letters after 12 failed attempts. Dead-letter inspection and explicit replay are operational follow-up work.
-- The dispatcher and adapter tests are authored but unexecuted. Require Java 21, Docker, resolvable Numou Core snapshots, Maven compilation, and PostgreSQL-backed tests before production use.
+- Adapter tests verify that concurrent claims and lease recovery remain within the requested tenant; composition tests invoke the dispatcher using the current trusted tenant and Core UnitOfWork. These tests are authored but unexecuted. Require Java 21, Docker, resolvable Numou Core snapshots, Maven compilation, and PostgreSQL-backed tests before production use.
 ## Assignment expiry worker
 
 - `AssignmentExpiryApplicationService` is a framework-neutral batch use case using the Foundation UnitOfWork and current trusted tenant from ExecutionContextProvider.

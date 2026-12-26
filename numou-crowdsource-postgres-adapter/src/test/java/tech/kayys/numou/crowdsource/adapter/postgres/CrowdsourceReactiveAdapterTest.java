@@ -102,23 +102,28 @@ class CrowdsourceReactiveAdapterTest {
     @Test
     void outboxLeasePreventsDoubleClaimAndExpiredLeaseCanBeRecovered() {
         UUID tenant = UUID.randomUUID();
+        UUID otherTenant = UUID.randomUUID();
         UUID submissionId = UUID.randomUUID();
         UUID taskId = UUID.randomUUID();
+        UUID otherSubmissionId = UUID.randomUUID();
         Panache.withTransaction(() -> outbox.appendApprovedSubmission(
-                TenantId.of(tenant), submissionId, taskId, "party-lease", "policy-lease", NOW))
+                TenantId.of(tenant), submissionId, taskId, "party-lease", "policy-lease", NOW)
+                .chain(() -> outbox.appendApprovedSubmission(TenantId.of(otherTenant),
+                        otherSubmissionId, UUID.randomUUID(), "party-other", "policy-other", NOW)))
                 .await().indefinitely();
 
         List<OutboxMessage> firstClaim = Panache.withTransaction(() ->
-                outboxDispatch.claimDue("worker-a", NOW, NOW.plusSeconds(60), 10))
+                outboxDispatch.claimDue(TenantId.of(tenant), "worker-a", NOW, NOW.plusSeconds(60), 10))
                 .await().indefinitely();
         List<OutboxMessage> competingClaim = Panache.withTransaction(() ->
-                outboxDispatch.claimDue("worker-b", NOW.plusSeconds(30), NOW.plusSeconds(90), 10))
+                outboxDispatch.claimDue(TenantId.of(tenant), "worker-b", NOW.plusSeconds(30), NOW.plusSeconds(90), 10))
                 .await().indefinitely();
         assertEquals(1, firstClaim.size());
+        assertEquals(tenant, firstClaim.get(0).tenantId().value());
         assertTrue(competingClaim.isEmpty());
 
         List<OutboxMessage> recoveredClaim = Panache.withTransaction(() ->
-                outboxDispatch.claimDue("worker-b", NOW.plusSeconds(61), NOW.plusSeconds(121), 10))
+                outboxDispatch.claimDue(TenantId.of(tenant), "worker-b", NOW.plusSeconds(61), NOW.plusSeconds(121), 10))
                 .await().indefinitely();
         assertEquals(1, recoveredClaim.size());
         assertEquals(firstClaim.get(0).id(), recoveredClaim.get(0).id());
@@ -132,6 +137,20 @@ class CrowdsourceReactiveAdapterTest {
         assertTrue(delivered.publishedAt != null);
         assertTrue(delivered.claimedBy == null);
         assertTrue(delivered.claimedUntil == null);
+
+        List<OutboxMessage> otherTenantClaim = Panache.withTransaction(() ->
+                outboxDispatch.claimDue(TenantId.of(otherTenant), "worker-c",
+                        NOW.plusSeconds(62), NOW.plusSeconds(122), 10))
+                .await().indefinitely();
+        assertEquals(1, otherTenantClaim.size());
+        assertEquals(otherTenant, otherTenantClaim.get(0).tenantId().value());
+
+        boolean crossTenantAckRejected = Panache.withTransaction(() -> outboxDispatch.markPublished(
+                        TenantId.of(tenant), otherTenantClaim.get(0).id(), "worker-c", NOW.plusSeconds(63)))
+                .replaceWith(false)
+                .onFailure().recoverWithItem(true)
+                .await().indefinitely();
+        assertTrue(crossTenantAckRejected, "a tenant must not acknowledge another tenant's event");
     }
 
     @Test
