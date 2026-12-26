@@ -12,6 +12,8 @@ This repository owns the standalone Numou Crowdsource capability: campaigns, tas
 - PostgreSQL claim adapters must reserve capacity under a task-row lock or equivalent atomic mechanism in the active UnitOfWork transaction. An unlocked count-then-insert is forbidden.
 - Enforce idempotency at the database boundary. Active assignment uniqueness and idempotency keys must survive concurrent requests and process restarts.
 - Outbox writes must join the same transaction as the domain state change. Use stable event versions and tenant-scoped idempotency keys.
+- Dispatch outbox rows with leases and `FOR UPDATE SKIP LOCKED`; never hold a database transaction open while calling a transport publisher.
+- Delivery is at-least-once. Consumers deduplicate by stable event ID; acknowledge/retry only when the current worker owns the lease. Dead-lettered events require explicit operational replay.
 - Expired assignments remain capacity-consuming until their state is transitioned to EXPIRED. Never infer expiration only from a timestamp in one query while leaving the row active.
 - Use row_version for optimistic concurrency; reject stale writes rather than overwriting newer state.
 - Party/Identity owns participant and campaign-owner identity; store Party references, not duplicate profiles.
@@ -22,7 +24,7 @@ This repository owns the standalone Numou Crowdsource capability: campaigns, tas
 
 ## Modules
 - numou-crowdsource-domain: pure campaign, task, and submission domain.
-- numou-crowdsource-application: reactive use cases and outbound ports.
+- numou-crowdsource-application: reactive use cases, outbox dispatch orchestration, and outbound ports.
 - numou-crowdsource-postgres-schema: versioned PostgreSQL migrations.
 - numou-crowdsource-postgres-adapter: Hibernate Reactive Panache campaign, task, assignment, submission, and outbox adapters.
 - numou-crowdsource-quarkus: CDI composition of application services with the PostgreSQL adapters and Core Foundation transaction implementation; includes Testcontainers-backed application-service integration tests.
@@ -32,8 +34,10 @@ This repository owns the standalone Numou Crowdsource capability: campaigns, tas
 - Assignment claims serialize tenant/idempotency-key retries with a transaction-scoped PostgreSQL advisory lock, then lock the tenant-scoped task row before checking active capacity.
 - Submission persistence stores Document IDs as JSONB references and scopes lookups by the tenant-composite key.
 - Reward eligibility writes a versioned JSONB outbox event with a deterministic event ID and tenant-scoped idempotency key.
+- Outbox dispatch claims bounded batches with `FOR UPDATE SKIP LOCKED`, persists worker leases, recovers expired leases, and supports tenant-scoped publish/failure acknowledgements. The application dispatcher uses bounded retry backoff and dead-letters after 12 failures; the host must provide the transport publisher.
 - All adapters participate in the caller's Foundation UnitOfWork. No adapter opens or commits a separate transaction.
 - Adapter code and mappings have not yet been verified by a Maven build or live PostgreSQL integration suite. Do not claim production readiness until those gates pass.
+- The outbox publisher is an explicit host port, not a Crowdsource-owned broker integration. Delivery is at-least-once; deduplicate by event ID and keep transport calls outside database transactions.
 
 ## Quality gates
 Test lifecycle invariants, tenant isolation, task-capacity races, duplicate commands, review replay, rollback, and reward handoff recovery. Never claim tests/builds passed unless run.
@@ -77,3 +81,15 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 - Never infer a Party ID from Foundation `ActorId`, an unverified request header, or a user-controlled field.
 - The composition module must not own authentication, authorization policy, Party identity persistence, or transaction semantics.
 - The Quarkus composition module includes application-service approval, rollback, and competing-review tests using the production CDI composition and Core `PgUnitOfWork`. They are authored but unexecuted; treat successful Java 21 Maven compilation and Docker-backed execution as required quality gates.
+
+
+## Outbox delivery rules
+
+- Apply V2 before using dispatch leasing; V1 remains the transactional append schema.
+- Claim rows in a short UnitOfWork using `FOR UPDATE SKIP LOCKED` and a durable lease. A lease expires and can be reclaimed after worker failure.
+- Never call an external broker/HTTP transport while holding the database transaction used to claim rows.
+- Acknowledge, retry, and dead-letter only when the supplied worker ID still owns the lease; include tenant ID in every state mutation.
+- Delivery is at-least-once. Stable event IDs are the consumer deduplication key; do not claim exactly-once delivery.
+- The host provides `OutboxEventPublisher`. Crowdsource owns the event contract and dispatch policy, not broker credentials, topology, or Finance settlement.
+- Automatic retry uses bounded exponential backoff and dead-letters after 12 failed attempts. Dead-letter inspection and explicit replay are operational follow-up work.
+- The dispatcher and adapter tests are authored but unexecuted. Require Java 21, Docker, resolvable Numou Core snapshots, Maven compilation, and PostgreSQL-backed tests before production use.
