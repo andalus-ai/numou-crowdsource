@@ -19,6 +19,7 @@ Standalone Numou capability for campaign-based crowdsourcing, task participation
 - Campaign, task participation, submission, and review use cases execute through Foundation UnitOfWork and return Mutiny Uni.
 - Repository and reward eligibility outbox ports are reactive. Outbox writes must complete inside the same active UnitOfWork as submission and assignment changes.
 - Participant/reviewer Party identities come from trusted identity context ports; Core ActorId is not assumed to be a Party ID.
+- Participants can release their own CLAIMED assignment through the application service. Release is tenant-scoped, verifies the authenticated Party ID, locks the assignment row, and persists RELEASED in the caller's Foundation UnitOfWork. Repeated release is idempotent; SUBMITTED, COMPLETED, and EXPIRED assignments cannot be released. RELEASED assignments no longer consume capacity under the existing active-status index.
 
 ## PostgreSQL schema and adapters
 The numou-crowdsource-postgres-schema module packages Flyway-compatible migrations under db/migration. V1 defines tenant-composite primary/foreign keys, lifecycle checks, task capacity metadata, active-assignment uniqueness, tenant-scoped idempotency, submission evidence references, and a transactional outbox table. V2 adds durable worker leases and dead-letter state for outbox dispatch.
@@ -26,6 +27,7 @@ The numou-crowdsource-postgres-schema module packages Flyway-compatible migratio
 Implemented Hibernate Reactive Panache adapters:
 - Campaign and task persistence use tenant-scoped composite keys.
 - Assignment claiming uses a transaction-scoped PostgreSQL advisory lock for tenant-wide idempotency, followed by a pessimistic task-row lock before capacity checks.
+- Assignment lifecycle changes can acquire a pessimistic lock on the tenant-composite assignment key before transition.
 - Submission persistence maps evidence Document IDs to JSONB references and uses the schema's tenant-composite key.
 - Reward eligibility appends a versioned JSONB outbox event with a deterministic event ID and tenant-scoped idempotency key. Replays of the same approved submission are idempotent.
 - Outbox dispatch persistence claims due events with PostgreSQL `FOR UPDATE SKIP LOCKED`, worker leases, lease-expiry recovery, tenant-scoped acknowledgements, retry scheduling, and dead-letter timestamps.
@@ -100,3 +102,4 @@ The outbox is a durable handoff, not a transport implementation. `OutboxDispatch
 
 V2 migration must be applied before using the dispatch adapter. Maven compilation and live PostgreSQL verification for this slice have not yet been run; do not treat it as production-verified.
 The assignment expiry worker and its PostgreSQL locking tests are authored but have not been executed. The host must supply tenant-scoped scheduling; do not run an unscoped job that enumerates tenant IDs outside the trusted execution-context contract.
+
