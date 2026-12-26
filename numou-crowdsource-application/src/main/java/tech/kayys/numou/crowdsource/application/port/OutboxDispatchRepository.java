@@ -11,7 +11,7 @@ import tech.kayys.numou.foundation.domain.tenant.TenantId;
  * Every method participates in the caller's Foundation UnitOfWork.
  */
 public interface OutboxDispatchRepository {
-    Uni<List<OutboxMessage>> claimDue(String workerId, Instant now, Instant leaseUntil, int limit);
+    Uni<List<OutboxMessage>> claimDue(TenantId tenantId, String workerId, Instant now, Instant leaseUntil, int limit);
 
     Uni<Void> markPublished(TenantId tenantId, UUID eventId, String workerId, Instant publishedAt);
 
