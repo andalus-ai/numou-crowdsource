@@ -52,6 +52,7 @@ public class OutboxDispatchRepositoryAdapter implements OutboxDispatchRepository
                        claimed_until = :leaseUntil
                   FROM due
                  WHERE event.id = due.id
+                   AND event.tenant_id = :tenantId
                 RETURNING event.*
                 """;
         return Panache.getSession().onItem().transformToUni(session ->
