@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import tech.kayys.numou.crowdsource.application.port.OutboxMessage;
 import tech.kayys.numou.crowdsource.domain.AssignmentStatus;
 import tech.kayys.numou.crowdsource.domain.CampaignStatus;
 import tech.kayys.numou.crowdsource.domain.CrowdTaskAssignment;
