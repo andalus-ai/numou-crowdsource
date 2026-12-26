@@ -53,4 +53,13 @@ public class OutboxEventEntity {
 
     @Column(name = "last_error", columnDefinition = "text")
     public String lastError;
+
+    @Column(name = "claimed_by", length = 160)
+    public String claimedBy;
+
+    @Column(name = "claimed_until")
+    public Instant claimedUntil;
+
+    @Column(name = "dead_lettered_at")
+    public Instant deadLetteredAt;
 }
