@@ -55,7 +55,7 @@ The adapters join the caller's Foundation UnitOfWork and do not create their own
 
 ## PostgreSQL integration verification
 The PostgreSQL adapter test suite includes Testcontainers-backed checks against PostgreSQL 16:
-- Flyway applies the packaged V1 migration.
+- Flyway applies the packaged V1, V2, and V3 migrations, including dead-letter replay audit constraints.
 - Composite tenant foreign keys reject cross-tenant task-to-campaign references.
 - Active participant assignment and tenant-wide assignment idempotency constraints reject duplicates.
 - Reward eligibility outbox idempotency is unique per tenant.
@@ -69,7 +69,7 @@ mvn -pl numou-crowdsource-quarkus -am test
 
 The schema suite is configured to skip when Docker is unavailable. A separate Quarkus test resource boots PostgreSQL, applies the same Flyway migration, and starts the Hibernate Reactive application against that database. The adapter tests cover submission JSONB round-tripping, tenant-scoped reads, idempotent reward-outbox JSONB persistence, outbox lease exclusivity and expired-lease recovery, submission review persistence, concurrent capacity-one claims, concurrent retries using one idempotency key, and rollback of assignment/submission writes when the outbox rejects a conflicting event. The rollback test in this module exercises the persistence transaction boundary directly. The Quarkus composition module separately exercises approval commit, outbox-conflict rollback, and competing review decisions through the actual SubmissionApplicationService and Core PgUnitOfWork.
 ## Remaining quality gates and next slices
-- Tenant-scoped outbox dispatch claims and the application-service dispatcher integration test have been added; Maven compilation and PostgreSQL execution remain quality gates. Maven compilation and live database tests have not yet been run for these Quarkus adapter tests; do not treat the adapter as production-verified.
+- Tenant-scoped outbox dispatch, dead-letter inspection/replay, and replay audit tests have been added; Maven compilation and PostgreSQL execution remain quality gates. Maven compilation and live database tests have not yet been run for these Quarkus adapter tests; do not treat the adapter as production-verified.
 - Resubmission after revision, explicit participant release/cancellation, and dispute/appeal lifecycle remain future slices.
 
 
@@ -106,6 +106,6 @@ The assignment expiry worker and its PostgreSQL locking tests are authored but h
 
 ## Dead-letter operations
 
-`OutboxDeadLetterApplicationService` exposes tenant-scoped inspection and explicit replay. Both operations resolve the tenant from Foundation `ExecutionContextProvider` and run through the Foundation `UnitOfWork`. The host must provide `OutboxOperationsAuthorization`; there is no permissive default. Inspection and replay are authorized separately, and replay records the host-authenticated opaque operator reference without assuming it is a Party ID.
+`OutboxDeadLetterApplicationService` exposes tenant-scoped inspection and explicit replay. Both operations resolve the tenant from Foundation `ExecutionContextProvider` and run through the Foundation `UnitOfWork`. The host must provide `OutboxOperationsAuthorization`; there is no permissive default. The Quarkus composition module exposes the use case but does not add an unauthenticated REST endpoint. Inspection and replay are authorized separately, and replay records the host-authenticated opaque operator reference without assuming it is a Party ID.
 
 Replay is conditional on the event still being dead-lettered and unpublished. It clears the dead-letter state and any stale lease, resets the attempt counter for a new delivery cycle, schedules the event immediately, and increments durable `replay_count` plus `last_replayed_at`/`last_replayed_by` audit metadata. The previous error remains visible until the next successful publish clears it or another failure replaces it. Cross-tenant inspection and replay are rejected by tenant predicates. The host runtime remains responsible for exposing these operations through its authenticated administrative interface.
