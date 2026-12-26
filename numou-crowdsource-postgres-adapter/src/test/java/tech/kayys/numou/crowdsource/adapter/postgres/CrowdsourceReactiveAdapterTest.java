@@ -144,6 +144,13 @@ class CrowdsourceReactiveAdapterTest {
                 .await().indefinitely();
         assertEquals(1, otherTenantClaim.size());
         assertEquals(otherTenant, otherTenantClaim.get(0).tenantId().value());
+
+        boolean crossTenantAckRejected = Panache.withTransaction(() -> outboxDispatch.markPublished(
+                        TenantId.of(tenant), otherTenantClaim.get(0).id(), "worker-c", NOW.plusSeconds(63)))
+                .replaceWith(false)
+                .onFailure().recoverWithItem(true)
+                .await().indefinitely();
+        assertTrue(crossTenantAckRejected, "a tenant must not acknowledge another tenant's event");
     }
 
     @Test
