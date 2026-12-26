@@ -9,7 +9,7 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Reactive participant-facing task claim boundary. */
+/** Reactive participant-facing task claim and release boundary. */
 public final class TaskParticipationApplicationService {
     private final TaskRepository tasks;
     private final AssignmentRepository assignments;
@@ -62,6 +62,35 @@ public final class TaskParticipationApplicationService {
                                             AssignmentStatus.CLAIMED, now);
                                     return assignments.claimAtomically(proposed, task.capacity());
                                 });
+                    });
+        }));
+    }
+
+    /**
+     * Releases only the authenticated participant's unsubmitted claim.
+     * The row lock serializes release against submission and expiry transitions.
+     */
+    public Uni<CrowdTaskAssignment> release(UUID assignmentId, Instant now) {
+        Objects.requireNonNull(assignmentId, "assignmentId");
+        Objects.requireNonNull(now, "now");
+        return unitOfWork.execute(() -> Uni.createFrom().deferred(() -> {
+            var tenantId = executionContext.requireTenant();
+            String participant = participants.requiredParticipantPartyId();
+            return assignments.findForUpdateByTenantAndId(tenantId, assignmentId)
+                    .onItem().transform(optional -> optional.orElseThrow(
+                            () -> new IllegalArgumentException("Assignment not found")))
+                    .onItem().transformToUni(assignment -> {
+                        if (!assignment.participantPartyId().equals(participant))
+                            return Uni.createFrom().failure(new SecurityException(
+                                    "Assignment does not belong to the authenticated participant"));
+                        if (assignment.status() == AssignmentStatus.RELEASED)
+                            return Uni.createFrom().item(assignment);
+                        try {
+                            CrowdTaskAssignment released = assignment.release(now);
+                            return assignments.save(released);
+                        } catch (RuntimeException failure) {
+                            return Uni.createFrom().failure(failure);
+                        }
                     });
         }));
     }
