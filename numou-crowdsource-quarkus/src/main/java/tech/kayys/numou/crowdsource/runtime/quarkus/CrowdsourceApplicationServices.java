@@ -3,11 +3,14 @@ package tech.kayys.numou.crowdsource.runtime.quarkus;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
 import tech.kayys.numou.crowdsource.application.CampaignApplicationService;
+import tech.kayys.numou.crowdsource.application.OutboxDispatchService;
 import tech.kayys.numou.crowdsource.application.AssignmentExpiryApplicationService;
 import tech.kayys.numou.crowdsource.application.SubmissionApplicationService;
 import tech.kayys.numou.crowdsource.application.TaskParticipationApplicationService;
 import tech.kayys.numou.crowdsource.application.port.AssignmentRepository;
 import tech.kayys.numou.crowdsource.application.port.CampaignRepository;
+import tech.kayys.numou.crowdsource.application.port.OutboxDispatchRepository;
+import tech.kayys.numou.crowdsource.application.port.OutboxEventPublisher;
 import tech.kayys.numou.crowdsource.application.port.ParticipantContext;
 import tech.kayys.numou.crowdsource.application.port.ReviewerContext;
 import tech.kayys.numou.crowdsource.application.port.RewardEligibilityOutbox;
@@ -27,6 +30,16 @@ import tech.kayys.numou.foundation.application.transaction.UnitOfWork;
  */
 @ApplicationScoped
 public class CrowdsourceApplicationServices {
+
+    @Produces
+    @ApplicationScoped
+    public OutboxDispatchService outboxDispatchService(
+            OutboxDispatchRepository outbox,
+            OutboxEventPublisher publisher,
+            ExecutionContextProvider executionContext,
+            UnitOfWork unitOfWork) {
+        return new OutboxDispatchService(outbox, publisher, executionContext, unitOfWork);
+    }
 
     @Produces
     @ApplicationScoped
