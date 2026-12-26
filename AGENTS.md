@@ -13,6 +13,8 @@ This repository owns the standalone Numou Crowdsource capability: campaigns, tas
 - Enforce idempotency at the database boundary. Active assignment uniqueness and idempotency keys must survive concurrent requests and process restarts.
 - Outbox writes must join the same transaction as the domain state change. Use stable event versions and tenant-scoped idempotency keys.
 - Expired assignments remain capacity-consuming until their state is transitioned to EXPIRED. Never infer expiration only from a timestamp in one query while leaving the row active.
+- Assignment expiry workers operate for one trusted tenant per Foundation execution context. Select due CLAIMED rows using `FOR UPDATE SKIP LOCKED` in the caller's UnitOfWork; never perform an unscoped tenant sweep.
+- Expire only CLAIMED assignments. SUBMITTED assignments remain capacity-consuming until review resolves them. Domain expiry must reject transitions before `expiresAt`.
 - Use row_version for optimistic concurrency; reject stale writes rather than overwriting newer state.
 - Party/Identity owns participant and campaign-owner identity; store Party references, not duplicate profiles.
 - Document/Media owns evidence binaries; store document references only.
@@ -50,7 +52,7 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 
 ## Quarkus/Hibernate Reactive adapter tests
 - `CrowdsourceReactiveAdapterTest` boots the Quarkus application against a PostgreSQL 16 Testcontainers instance and applies the production Flyway migration before startup.
-- It verifies SubmissionRepositoryAdapter JSONB evidence-reference round-tripping, tenant-scoped lookup isolation, reward eligibility outbox JSONB persistence/idempotent replay, concurrent capacity-one claims, concurrent same-key claim retries, and transaction rollback when a reward-outbox append conflicts.
+- It verifies SubmissionRepositoryAdapter JSONB evidence-reference round-tripping, tenant-scoped lookup isolation, reward eligibility outbox JSONB persistence/idempotent replay, concurrent capacity-one claims, concurrent same-key claim retries, due CLAIMED assignment expiry while preserving future and SUBMITTED work, and transaction rollback when a reward-outbox append conflicts.
 - The rollback test drives the persistence adapters in one transaction; application-service-level review integration and concurrent review/optimistic-lock behavior remain explicit quality gates.
 - These tests are separate from `CrowdsourcePostgresSchemaTest`; both suites use PostgreSQL, not H2.
 - Run with `mvn -pl numou-crowdsource-quarkus -am test`, Java 21, Docker, and resolvable Numou Core/Foundation snapshot artifacts.
@@ -77,3 +79,14 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 - Never infer a Party ID from Foundation `ActorId`, an unverified request header, or a user-controlled field.
 - The composition module must not own authentication, authorization policy, Party identity persistence, or transaction semantics.
 - The Quarkus composition module includes application-service approval, rollback, and competing-review tests using the production CDI composition and Core `PgUnitOfWork`. They are authored but unexecuted; treat successful Java 21 Maven compilation and Docker-backed execution as required quality gates.
+
+
+## Assignment expiry worker
+
+- `AssignmentExpiryApplicationService` is a framework-neutral batch use case using the Foundation UnitOfWork and current trusted tenant from ExecutionContextProvider.
+- The repository selects only `CLAIMED` rows with `expires_at <= now` for that tenant, ordered by expiry and locked using `FOR UPDATE SKIP LOCKED`.
+- Save the domain `expire(now)` transition in the same transaction as selection. Domain code rejects early expiry.
+- Never expire `SUBMITTED` assignments automatically; they remain capacity-consuming until a review decision resolves them.
+- The host scheduler is responsible for iterating tenants through trusted execution contexts. Do not add a global tenant enumeration shortcut or default tenant.
+- Batch size is bounded to 500. Ensure repeated invocations are safe: committed rows leave the `CLAIMED` selection set.
+- The expiry worker tests are authored but not executed. Require the Java 21 Maven build and PostgreSQL/Testcontainers suites before production use.

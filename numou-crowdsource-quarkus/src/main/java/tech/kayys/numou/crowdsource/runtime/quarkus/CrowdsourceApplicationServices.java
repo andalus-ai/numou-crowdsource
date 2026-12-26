@@ -3,6 +3,7 @@ package tech.kayys.numou.crowdsource.runtime.quarkus;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
 import tech.kayys.numou.crowdsource.application.CampaignApplicationService;
+import tech.kayys.numou.crowdsource.application.AssignmentExpiryApplicationService;
 import tech.kayys.numou.crowdsource.application.SubmissionApplicationService;
 import tech.kayys.numou.crowdsource.application.TaskParticipationApplicationService;
 import tech.kayys.numou.crowdsource.application.port.AssignmentRepository;
@@ -26,6 +27,15 @@ import tech.kayys.numou.foundation.application.transaction.UnitOfWork;
  */
 @ApplicationScoped
 public class CrowdsourceApplicationServices {
+
+    @Produces
+    @ApplicationScoped
+    public AssignmentExpiryApplicationService assignmentExpiryApplicationService(
+            AssignmentRepository assignments,
+            ExecutionContextProvider executionContext,
+            UnitOfWork unitOfWork) {
+        return new AssignmentExpiryApplicationService(assignments, executionContext, unitOfWork);
+    }
 
     @Produces
     @ApplicationScoped

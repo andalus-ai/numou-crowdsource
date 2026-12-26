@@ -40,10 +40,13 @@ Important adapter invariants:
 
 The adapters join the caller's Foundation UnitOfWork and do not create their own transaction. Approval saves the completed assignment and reviewed submission before appending the reward-eligibility event; a failure in any operation must roll back all three writes. Finance remains responsible for converting eligibility into a payable and for all subsequent settlement.
 
+## Assignment expiry worker
+`AssignmentExpiryApplicationService.expireDue(batchSize, now)` expires due, unsubmitted CLAIMED assignments for the current tenant inside the Foundation UnitOfWork. The PostgreSQL adapter selects rows ordered by expiry using `FOR UPDATE SKIP LOCKED`, so concurrent workers can process disjoint batches. The transition is committed before those assignments stop consuming task capacity. SUBMITTED assignments are deliberately excluded; review must resolve them. The host scheduler must establish a trusted tenant execution context and invoke the worker per tenant; Crowdsource does not run an unscoped cross-tenant sweep.
+
 ## Next slices
-1. Implement the transactional outbox dispatcher with row leasing, bounded retries, idempotent delivery, and dead-letter/replay operations.
-2. Add resubmission after revision and assignment expiry/release workers.
-3. Add dispute/appeal lifecycle and moderation safeguards.
+1. Add resubmission after revision and a deliberate assignment release/cancellation use case.
+2. Add dispute/appeal lifecycle and moderation safeguards.
+3. Add operational reporting and worker observability for expiry/recovery.
 
 
 ## PostgreSQL integration verification
@@ -63,7 +66,7 @@ mvn -pl numou-crowdsource-quarkus -am test
 The schema suite is configured to skip when Docker is unavailable. A separate Quarkus test resource boots PostgreSQL, applies the same Flyway migration, and starts the Hibernate Reactive application against that database. The adapter tests cover submission JSONB round-tripping, tenant-scoped reads, idempotent reward-outbox JSONB persistence, concurrent capacity-one claims, concurrent retries using one idempotency key, and rollback of assignment/submission writes when the outbox rejects a conflicting event. The rollback test in this module exercises the persistence transaction boundary directly. The Quarkus composition module separately exercises approval commit, outbox-conflict rollback, and competing review decisions through the actual SubmissionApplicationService and Core PgUnitOfWork.
 ## Remaining quality gates and next slices
 - Application-service-level review/approval tests, review concurrency/optimistic-lock behavior, and outbox recovery remain quality gates. Maven compilation and live database tests have not yet been run for these Quarkus adapter tests; do not treat the adapter as production-verified.
-- Resubmission after revision, assignment expiry/release workers, and dispute/appeal lifecycle remain future slices.
+- Resubmission after revision, explicit participant release/cancellation, and dispute/appeal lifecycle remain future slices.
 
 
 ## Application-service review integration gate
@@ -84,3 +87,6 @@ The `numou-crowdsource-quarkus` module provides CDI producers for the campaign, 
 The host application must provide trusted CDI implementations of Foundation `ExecutionContextProvider` and Crowdsource `ParticipantContext` and `ReviewerContext`. The module deliberately has no default tenant or Party identity provider: missing trust-boundary beans should fail CDI startup rather than silently use anonymous identities or infer Party IDs from `ActorId`.
 
 This is a composition boundary, not an authentication adapter. The host remains responsible for mapping its authenticated principal and authorization decisions to Party IDs and the canonical Foundation execution context. The composition module includes Testcontainers-backed application-service tests for approval commit, outbox-conflict rollback, and competing review decisions using test-only context alternatives and the production Core PgUnitOfWork. These tests are authored but have not been executed; Maven compilation and Quarkus/Testcontainers verification remain required. Run the complete adapter and composition suites with Java 21, Docker, and resolvable Numou Core snapshot artifacts using `mvn -pl numou-crowdsource-quarkus -am test`.
+
+
+The assignment expiry worker and its PostgreSQL locking tests are authored but have not been executed. The host must supply tenant-scoped scheduling; do not run an unscoped job that enumerates tenant IDs outside the trusted execution-context contract.

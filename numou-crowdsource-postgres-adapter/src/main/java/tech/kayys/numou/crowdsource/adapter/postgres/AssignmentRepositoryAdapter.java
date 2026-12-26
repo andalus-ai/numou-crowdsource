@@ -4,6 +4,8 @@ import io.quarkus.hibernate.reactive.panache.Panache;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.util.Optional;
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.hibernate.LockMode;
 import tech.kayys.numou.crowdsource.application.port.AssignmentRepository;
@@ -96,6 +98,30 @@ public class AssignmentRepositoryAdapter implements AssignmentRepository {
             existing.updatedAt = assignment.updatedAt();
             return Uni.createFrom().item(assignment);
         });
+    }
+
+    @Override
+    public Uni<List<CrowdTaskAssignment>> findExpiredClaims(TenantId tenantId, Instant now, int limit) {
+        if (limit < 1 || limit > 500)
+            return Uni.createFrom().failure(new IllegalArgumentException("limit must be between 1 and 500"));
+        String sql = """
+                SELECT *
+                  FROM crowd_task_assignment
+                 WHERE tenant_id = :tenantId
+                   AND status = 'CLAIMED'
+                   AND expires_at <= :now
+                 ORDER BY expires_at, id
+                 LIMIT :batchLimit
+                 FOR UPDATE SKIP LOCKED
+                """;
+        return Panache.getSession().onItem().transformToUni(session ->
+                session.createNativeQuery(sql, AssignmentEntity.class)
+                        .setParameter("tenantId", tenantId.value())
+                        .setParameter("now", now)
+                        .setParameter("batchLimit", limit)
+                        .getResultList())
+                .onItem().transform(rows -> rows.stream()
+                        .map(AssignmentRepositoryAdapter::toDomain).toList());
     }
 
     private Uni<AssignmentEntity> findByIdempotency(CrowdTaskAssignment proposed) {
