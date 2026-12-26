@@ -62,4 +62,13 @@ public class OutboxEventEntity {
 
     @Column(name = "dead_lettered_at")
     public Instant deadLetteredAt;
+
+    @Column(name = "replay_count", nullable = false)
+    public int replayCount;
+
+    @Column(name = "last_replayed_at")
+    public Instant lastReplayedAt;
+
+    @Column(name = "last_replayed_by", length = 160)
+    public String lastReplayedBy;
 }

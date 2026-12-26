@@ -137,6 +137,54 @@ class CrowdsourcePostgresSchemaTest {
         assertEquals(0, count("crowd_outbox_event", TENANT_A, eventId));
     }
 
+    @Test
+    void deadLetterReplayAuditFieldsArePersistedAndConstrained() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID aggregateId = UUID.randomUUID();
+        insertOutbox(TENANT_A, eventId, aggregateId, "dead-letter-replay:" + eventId);
+
+        try (Connection connection = connection();
+             PreparedStatement update = connection.prepareStatement("""
+                     UPDATE crowd_outbox_event
+                        SET dead_lettered_at = ?, attempt_count = 12, replay_count = 1,
+                            last_replayed_at = ?, last_replayed_by = 'ops-user'
+                      WHERE tenant_id = ? AND id = ?
+                     """)) {
+            update.setObject(1, NOW);
+            update.setObject(2, NOW.plusSeconds(30));
+            update.setObject(3, TENANT_A);
+            update.setObject(4, eventId);
+            assertEquals(1, update.executeUpdate());
+        }
+
+        try (Connection connection = connection();
+             PreparedStatement select = connection.prepareStatement("""
+                     SELECT replay_count, last_replayed_at, last_replayed_by
+                       FROM crowd_outbox_event WHERE tenant_id = ? AND id = ?
+                     """)) {
+            select.setObject(1, TENANT_A);
+            select.setObject(2, eventId);
+            try (var result = select.executeQuery()) {
+                result.next();
+                assertEquals(1, result.getInt("replay_count"));
+                assertEquals("ops-user", result.getString("last_replayed_by"));
+                assertEquals(NOW.plusSeconds(30), result.getTimestamp("last_replayed_at").toInstant());
+            }
+        }
+
+        SQLException auditPairViolation = assertThrows(SQLException.class, () -> {
+            try (Connection connection = connection();
+                 PreparedStatement update = connection.prepareStatement("""
+                         UPDATE crowd_outbox_event SET last_replayed_at = NULL
+                          WHERE tenant_id = ? AND id = ?
+                         """)) {
+                update.setObject(1, TENANT_A);
+                update.setObject(2, eventId);
+                update.executeUpdate();
+            }
+        });
+        assertEquals("23514", auditPairViolation.getSQLState());
+    }
     private static void insertCampaign(UUID tenant, UUID campaignId) throws SQLException {
         try (Connection connection = connection();
              PreparedStatement statement = connection.prepareStatement("""
