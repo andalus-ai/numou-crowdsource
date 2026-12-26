@@ -24,7 +24,14 @@ public record CrowdTaskAssignment(UUID id, TenantId tenantId, UUID taskId,
     }
     public CrowdTaskAssignment markSubmitted(Instant now) { return transition(AssignmentStatus.SUBMITTED, now, AssignmentStatus.CLAIMED); }
     public CrowdTaskAssignment complete(Instant now) { return transition(AssignmentStatus.COMPLETED, now, AssignmentStatus.SUBMITTED); }
-    public CrowdTaskAssignment release(Instant now) { return transition(AssignmentStatus.RELEASED, now, AssignmentStatus.CLAIMED); }
+
+    /** Releases an unsubmitted claim; repeated release is an idempotent no-op. */
+    public CrowdTaskAssignment release(Instant now) {
+        Objects.requireNonNull(now, "now");
+        if (status == AssignmentStatus.RELEASED) return this;
+        return transition(AssignmentStatus.RELEASED, now, AssignmentStatus.CLAIMED);
+    }
+
     public CrowdTaskAssignment expire(Instant now) {
         Objects.requireNonNull(now, "now");
         if (now.isBefore(expiresAt)) throw new IllegalStateException("Assignment has not expired");
