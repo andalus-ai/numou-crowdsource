@@ -1,5 +1,6 @@
 package tech.kayys.numou.crowdsource.application;
 
+import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import java.time.Duration;
 import java.time.Instant;
@@ -42,11 +43,10 @@ public final class OutboxDispatchService {
     }
 
     private Uni<Integer> deliverSequentially(List<OutboxMessage> messages, String workerId, Instant now) {
-        return Uni.createFrom().item(0).onItem().transformToUni(initial ->
-                Uni.createFrom().iterable(messages)
-                        .onItem().transformToUniAndConcatenate(message ->
-                                deliverOne(message, workerId, now).map(delivered -> delivered ? 1 : 0))
-                        .collect().with(sum -> sum.stream().mapToInt(Integer::intValue).sum()));
+        return Multi.createFrom().iterable(messages)
+                .onItem().transformToUniAndConcatenate(message ->
+                        deliverOne(message, workerId, now).map(delivered -> delivered ? 1 : 0))
+                .collect().with(results -> results.stream().mapToInt(Integer::intValue).sum());
     }
 
     private Uni<Boolean> deliverOne(OutboxMessage message, String workerId, Instant now) {
