@@ -22,7 +22,7 @@ Standalone Numou capability for campaign-based crowdsourcing, task participation
 - Participants can release their own CLAIMED assignment through the application service. Release is tenant-scoped, verifies the authenticated Party ID, locks the assignment row, and persists RELEASED in the caller's Foundation UnitOfWork. Repeated release is idempotent; SUBMITTED, COMPLETED, and EXPIRED assignments cannot be released. RELEASED assignments no longer consume capacity under the existing active-status index.
 
 ## PostgreSQL schema and adapters
-The numou-crowdsource-postgres-schema module packages Flyway-compatible migrations under db/migration. V1 defines tenant-composite primary/foreign keys, lifecycle checks, task capacity metadata, active-assignment uniqueness, tenant-scoped idempotency, submission evidence references, and a transactional outbox table. V2 adds durable worker leases and dead-letter state for outbox dispatch.
+The numou-crowdsource-postgres-schema module packages Flyway-compatible migrations under db/migration. V1 defines tenant-composite primary/foreign keys, lifecycle checks, task capacity metadata, active-assignment uniqueness, tenant-scoped idempotency, submission evidence references, and a transactional outbox table. V2 adds durable worker leases and dead-letter state for outbox dispatch. V3 adds replay counters and the last replay operator/timestamp audit fields.
 
 Implemented Hibernate Reactive Panache adapters:
 - Campaign and task persistence use tenant-scoped composite keys.
@@ -48,9 +48,9 @@ The adapters join the caller's Foundation UnitOfWork and do not create their own
 `AssignmentExpiryApplicationService.expireDue(batchSize, now)` expires due, unsubmitted CLAIMED assignments for the current tenant inside the Foundation UnitOfWork. The PostgreSQL adapter selects rows ordered by expiry using `FOR UPDATE SKIP LOCKED`, so concurrent workers can process disjoint batches. The transition is committed before those assignments stop consuming task capacity. SUBMITTED assignments are deliberately excluded; review must resolve them. The host scheduler must establish a trusted tenant execution context and invoke the worker per tenant; Crowdsource does not run an unscoped cross-tenant sweep. Outbox dispatch follows the same rule: the service resolves the tenant from `ExecutionContextProvider`, and the PostgreSQL claim query filters by tenant before leasing.
 
 ## Next slices
-1. Add tenant-scoped dead-letter inspection and explicit replay controls; keep transport credentials and routing in the host runtime.
-2. Add resubmission after revision and a deliberate assignment release/cancellation use case.
-3. Add dispute/appeal lifecycle, moderation safeguards, and worker observability.
+1. Add resubmission after revision and a deliberate assignment release/cancellation use case.
+2. Add dispute/appeal lifecycle and moderation safeguards.
+3. Add worker observability and operational reporting.
 
 
 ## PostgreSQL integration verification
@@ -99,6 +99,13 @@ Outbox dispatch is tenant-isolated: `claimDue` requires a typed `TenantId`, the 
 
 The outbox is a durable handoff, not a transport implementation. `OutboxDispatchService` resolves the tenant from Foundation `ExecutionContextProvider` inside a short Foundation UnitOfWork, claims a bounded batch only for that tenant, commits the leases, and then calls the host-provided `OutboxEventPublisher` without holding database locks. A successful publish is acknowledged only by the worker that owns the lease. Failed publishes release the lease and schedule bounded exponential retry; the twelfth failed attempt is marked dead-lettered and is no longer automatically claimed. An expired lease is eligible for another worker, which intentionally provides at-least-once delivery. Publishers and downstream consumers must use the stable outbox event ID for deduplication. Operational replay and transport-specific routing remain host-runtime responsibilities.
 
-V2 migration must be applied before using the dispatch adapter. Maven compilation and live PostgreSQL verification for this slice have not yet been run; do not treat it as production-verified.
+V2 migration must be applied before using the dispatch adapter. V3 enables replay auditing for dead-letter operations. Maven compilation and live PostgreSQL verification for this slice have not yet been run; do not treat it as production-verified.
 The assignment expiry worker and its PostgreSQL locking tests are authored but have not been executed. The host must supply tenant-scoped scheduling; do not run an unscoped job that enumerates tenant IDs outside the trusted execution-context contract.
 
+
+
+## Dead-letter operations
+
+`OutboxDeadLetterApplicationService` exposes tenant-scoped inspection and explicit replay. Both operations resolve the tenant from Foundation `ExecutionContextProvider` and run through the Foundation `UnitOfWork`. The host must provide `OutboxOperationsAuthorization`; there is no permissive default. Inspection and replay are authorized separately, and replay records the host-authenticated opaque operator reference without assuming it is a Party ID.
+
+Replay is conditional on the event still being dead-lettered and unpublished. It clears the dead-letter state and any stale lease, resets the attempt counter for a new delivery cycle, schedules the event immediately, and increments durable `replay_count` plus `last_replayed_at`/`last_replayed_by` audit metadata. The previous error remains visible until the next successful publish clears it or another failure replaces it. Cross-tenant inspection and replay are rejected by tenant predicates. The host runtime remains responsible for exposing these operations through its authenticated administrative interface.
