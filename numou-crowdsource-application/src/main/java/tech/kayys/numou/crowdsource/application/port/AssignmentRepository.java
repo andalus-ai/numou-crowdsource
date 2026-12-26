@@ -4,6 +4,8 @@ import io.smallrye.mutiny.Uni;
 import tech.kayys.numou.crowdsource.domain.CrowdTaskAssignment;
 import tech.kayys.numou.foundation.domain.tenant.TenantId;
 import java.util.Optional;
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -19,4 +21,6 @@ public interface AssignmentRepository {
             TenantId tenantId, UUID taskId, String participantPartyId);
     Uni<CrowdTaskAssignment> claimAtomically(CrowdTaskAssignment proposed, int taskCapacity);
     Uni<CrowdTaskAssignment> save(CrowdTaskAssignment assignment);
+    /** Locks and returns due CLAIMED assignments for this tenant; excludes submitted work. */
+    Uni<List<CrowdTaskAssignment>> findExpiredClaims(TenantId tenantId, Instant now, int limit);
 }
