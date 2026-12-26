@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import tech.kayys.numou.crowdsource.application.port.OutboxMessage;
 import tech.kayys.numou.crowdsource.domain.AssignmentStatus;
 import tech.kayys.numou.crowdsource.domain.CampaignStatus;
 import tech.kayys.numou.crowdsource.domain.CrowdTaskAssignment;
@@ -40,6 +41,9 @@ class CrowdsourceReactiveAdapterTest {
 
     @Inject
     OutboxPanacheRepository outboxRepository;
+
+    @Inject
+    OutboxDispatchRepositoryAdapter outboxDispatch;
 
     @Test
     void submissionAdapterRoundTripsJsonbAndEnforcesTenantScopedLookup() {
@@ -94,6 +98,66 @@ class CrowdsourceReactiveAdapterTest {
         assertEquals(taskId.toString(), event.payload.get("taskId"));
     }
 
+
+    @Test
+    void outboxLeasePreventsDoubleClaimAndExpiredLeaseCanBeRecovered() {
+        UUID tenant = UUID.randomUUID();
+        UUID submissionId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        Panache.withTransaction(() -> outbox.appendApprovedSubmission(
+                TenantId.of(tenant), submissionId, taskId, "party-lease", "policy-lease", NOW))
+                .await().indefinitely();
+
+        List<OutboxMessage> firstClaim = Panache.withTransaction(() ->
+                outboxDispatch.claimDue("worker-a", NOW, NOW.plusSeconds(60), 10))
+                .await().indefinitely();
+        List<OutboxMessage> competingClaim = Panache.withTransaction(() ->
+                outboxDispatch.claimDue("worker-b", NOW.plusSeconds(30), NOW.plusSeconds(90), 10))
+                .await().indefinitely();
+        assertEquals(1, firstClaim.size());
+        assertTrue(competingClaim.isEmpty());
+
+        List<OutboxMessage> recoveredClaim = Panache.withTransaction(() ->
+                outboxDispatch.claimDue("worker-b", NOW.plusSeconds(61), NOW.plusSeconds(121), 10))
+                .await().indefinitely();
+        assertEquals(1, recoveredClaim.size());
+        assertEquals(firstClaim.get(0).id(), recoveredClaim.get(0).id());
+
+        Panache.withTransaction(() -> outboxDispatch.markPublished(
+                TenantId.of(tenant), recoveredClaim.get(0).id(), "worker-b", NOW.plusSeconds(62)))
+                .await().indefinitely();
+        OutboxEventEntity delivered = Panache.withSession(() -> outboxRepository
+                .find("tenantId = ?1 and aggregateId = ?2", tenant, submissionId).firstResult())
+                .await().indefinitely();
+        assertTrue(delivered.publishedAt != null);
+        assertTrue(delivered.claimedBy == null);
+        assertTrue(delivered.claimedUntil == null);
+    }
+
+    @Test
+    void submissionReviewSaveUpdatesManagedEntity() {
+        UUID tenant = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID submissionId = UUID.randomUUID();
+        persistTask(tenant, campaignId, taskId);
+        CrowdSubmission submitted = new CrowdSubmission(
+                submissionId, TenantId.of(tenant), taskId, "party-review-save",
+                List.of("document-review-save"), "review persistence",
+                NOW, NOW, SubmissionStatus.SUBMITTED, null, null);
+        Panache.withTransaction(() -> submissions.save(submitted)).await().indefinitely();
+
+        CrowdSubmission approved = submitted.review(SubmissionStatus.APPROVED,
+                "verified", "reviewer-save", NOW.plusSeconds(10));
+        Panache.withTransaction(() -> submissions.save(approved)).await().indefinitely();
+
+        CrowdSubmission reloaded = Panache.withSession(() -> submissions
+                .findByTenantAndId(TenantId.of(tenant), submissionId))
+                .await().indefinitely().orElseThrow();
+        assertEquals(SubmissionStatus.APPROVED, reloaded.status());
+        assertEquals("reviewer-save", reloaded.reviewerPartyId());
+        assertEquals("verified", reloaded.reviewNote());
+    }
 
     @Test
     void concurrentClaimsCannotExceedTaskCapacity() {
