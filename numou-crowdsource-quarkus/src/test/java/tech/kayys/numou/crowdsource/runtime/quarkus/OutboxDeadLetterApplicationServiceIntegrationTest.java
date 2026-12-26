@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import tech.kayys.numou.crowdsource.adapter.postgres.OutboxEventEntity;
 import tech.kayys.numou.crowdsource.adapter.postgres.OutboxPanacheRepository;
 import tech.kayys.numou.crowdsource.application.OutboxDeadLetterApplicationService;
+import tech.kayys.numou.crowdsource.application.port.DeadLetterOutboxEntry;
 import tech.kayys.numou.foundation.domain.tenant.TenantId;
 
 @QuarkusTest
@@ -41,9 +42,9 @@ class OutboxDeadLetterApplicationServiceIntegrationTest {
                 .chain(() -> repository.persist(otherTenantEvent)).replaceWithVoid())
                 .await().indefinitely();
 
-        List<?> visible = deadLetters.list(50, null).await().indefinitely();
+        List<DeadLetterOutboxEntry> visible = deadLetters.list(50, null).await().indefinitely();
         assertEquals(1, visible.size());
-        var entry = (tech.kayys.numou.crowdsource.application.port.DeadLetterOutboxEntry) visible.get(0);
+        DeadLetterOutboxEntry entry = visible.get(0);
         assertEquals(ownEventId, entry.id());
         assertEquals(TENANT, entry.tenantId());
         assertEquals(12, entry.attemptCount());
