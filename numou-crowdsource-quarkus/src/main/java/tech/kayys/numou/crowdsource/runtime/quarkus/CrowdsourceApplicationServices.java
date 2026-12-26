@@ -27,7 +27,7 @@ import tech.kayys.numou.foundation.application.transaction.UnitOfWork;
  *
  * <p>The host application must provide trusted implementations of
  * {@link ExecutionContextProvider}, {@link ParticipantContext}, and
- * {@link ReviewerContext}. This module intentionally supplies no fallback
+ * {@link ReviewerContext}, and {@code OutboxOperationsAuthorization}. This module intentionally supplies no fallback
  * identity or tenant context. The UnitOfWork is the Core
  * {@code PgUnitOfWork} bean from {@code numou-aggregate-persistence}.
  */
