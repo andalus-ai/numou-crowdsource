@@ -17,39 +17,20 @@ import tech.kayys.numou.crowdsource.domain.SubmissionStatus;
 @Entity
 @Table(name = "crowd_submission")
 public class SubmissionEntity {
-    @EmbeddedId
-    public TenantScopedId key;
-
-    @Column(name = "task_id", nullable = false)
-    public UUID taskId;
-
-    @Column(name = "participant_party_id", nullable = false, length = 160)
-    public String participantPartyId;
-
+    @EmbeddedId public TenantScopedId key;
+    @Column(name = "task_id", nullable = false) public UUID taskId;
+    @Column(name = "participant_party_id", nullable = false, length = 160) public String participantPartyId;
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "evidence_document_ids", nullable = false, columnDefinition = "jsonb")
     public List<String> evidenceDocumentIds;
-
-    @Column(name = "response_text", nullable = false, columnDefinition = "text")
-    public String responseText;
-
-    @Column(name = "submitted_at", nullable = false)
-    public Instant submittedAt;
-
-    @Column(name = "updated_at", nullable = false)
-    public Instant updatedAt;
-
+    @Column(name = "response_text", nullable = false, columnDefinition = "text") public String responseText;
+    @Column(name = "submitted_at", nullable = false) public Instant submittedAt;
+    @Column(name = "updated_at", nullable = false) public Instant updatedAt;
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 32)
-    public SubmissionStatus status;
-
-    @Column(name = "review_note", columnDefinition = "text")
-    public String reviewNote;
-
-    @Column(name = "reviewer_party_id", length = 160)
-    public String reviewerPartyId;
-
+    @Column(nullable = false, length = 32) public SubmissionStatus status;
+    @Column(name = "review_note", columnDefinition = "text") public String reviewNote;
+    @Column(name = "reviewer_party_id", length = 160) public String reviewerPartyId;
+    @Column(name = "revision_number", nullable = false) public int revisionNumber;
     @Version
-    @Column(name = "row_version", nullable = false)
-    public long rowVersion;
+    @Column(name = "row_version", nullable = false) public long rowVersion;
 }
