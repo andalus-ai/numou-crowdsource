@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.hibernate.LockMode;
 import tech.kayys.numou.crowdsource.application.port.SubmissionRepository;
 import tech.kayys.numou.crowdsource.domain.CrowdSubmission;
+import tech.kayys.numou.crowdsource.domain.CrowdSubmissionReview;
 import tech.kayys.numou.foundation.domain.tenant.TenantId;
 
 @ApplicationScoped
@@ -33,6 +34,20 @@ public class SubmissionRepositoryAdapter implements SubmissionRepository {
     }
 
     @Override
+    public Uni<Void> appendReviewHistory(CrowdSubmissionReview review) {
+        SubmissionReviewEntity entity = new SubmissionReviewEntity();
+        entity.id = review.id();
+        entity.tenantId = review.tenantId().value();
+        entity.submissionId = review.submissionId();
+        entity.revisionNumber = review.revisionNumber();
+        entity.decision = review.decision();
+        entity.feedback = review.feedback();
+        entity.reviewerPartyId = review.reviewerPartyId();
+        entity.reviewedAt = review.reviewedAt();
+        return Panache.getSession().onItem().transformToUni(session -> session.persist(entity));
+    }
+
+    @Override
     public Uni<CrowdSubmission> save(CrowdSubmission submission) {
         TenantScopedId key = key(submission.tenantId(), submission.id());
         return repository.findById(key).onItem().transformToUni(entity -> {
@@ -50,10 +65,8 @@ public class SubmissionRepositoryAdapter implements SubmissionRepository {
             entity.status = submission.status();
             entity.reviewNote = submission.reviewNote();
             entity.reviewerPartyId = submission.reviewerPartyId();
+            entity.revisionNumber = submission.revisionNumber();
             if (insert) return repository.persist(entity).replaceWith(submission);
-            // The entity is managed in the active Hibernate Reactive session.
-            // Mutating it is the update; returning the domain object alone would
-            // silently leave review decisions unpersisted.
             return Uni.createFrom().item(submission);
         });
     }
@@ -66,6 +79,6 @@ public class SubmissionRepositoryAdapter implements SubmissionRepository {
         return new CrowdSubmission(entity.key.id, TenantId.of(entity.key.tenantId), entity.taskId,
                 entity.participantPartyId, entity.evidenceDocumentIds, entity.responseText,
                 entity.submittedAt, entity.updatedAt, entity.status, entity.reviewNote,
-                entity.reviewerPartyId);
+                entity.reviewerPartyId, entity.revisionNumber);
     }
 }
