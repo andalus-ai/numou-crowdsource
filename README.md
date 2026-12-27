@@ -57,7 +57,7 @@ The adapters join the caller's Foundation UnitOfWork and do not create their own
 - Approval continues to complete the participant assignment and append Finance-facing reward eligibility in the same transaction. Revision requests do not complete the assignment or trigger Finance events.
 
 ## Next slices
-1. Add resubmission after revision and a deliberate assignment release/cancellation use case.
+1. Complete the participant assignment release/cancellation lifecycle (tracked separately).
 2. Add dispute/appeal lifecycle and moderation safeguards.
 3. Add worker observability and operational reporting.
 
