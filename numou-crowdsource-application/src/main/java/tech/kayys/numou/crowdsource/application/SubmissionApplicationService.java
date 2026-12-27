@@ -55,6 +55,8 @@ public final class SubmissionApplicationService {
                                 .onItem().transform(optional -> optional.orElseThrow(
                                         () -> new IllegalArgumentException("Task not found")))
                                 .onItem().transformToUni(task -> {
+                                    if (task.status() != TaskStatus.OPEN)
+                                        return Uni.createFrom().failure(new IllegalStateException("Task is not open for submissions"));
                                     if (!now.isBefore(task.closesAt()))
                                         return Uni.createFrom().failure(new IllegalStateException("Task submission deadline has passed"));
                                     CrowdTaskAssignment submitted = assignment.markSubmitted(now);
@@ -89,6 +91,8 @@ public final class SubmissionApplicationService {
                                 .onItem().transform(optional -> optional.orElseThrow(
                                         () -> new IllegalArgumentException("Task not found")))
                                 .onItem().transformToUni(task -> {
+                                    if (task.status() != TaskStatus.OPEN)
+                                        return Uni.createFrom().failure(new IllegalStateException("Task is not open for resubmissions"));
                                     if (!now.isBefore(task.closesAt()))
                                         return Uni.createFrom().failure(new IllegalStateException("Task resubmission deadline has passed"));
                                     try {
