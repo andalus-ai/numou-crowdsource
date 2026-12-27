@@ -55,12 +55,47 @@ public final class SubmissionApplicationService {
                                 .onItem().transform(optional -> optional.orElseThrow(
                                         () -> new IllegalArgumentException("Task not found")))
                                 .onItem().transformToUni(task -> {
+                                    if (!now.isBefore(task.closesAt()))
+                                        return Uni.createFrom().failure(new IllegalStateException("Task submission deadline has passed"));
                                     CrowdTaskAssignment submitted = assignment.markSubmitted(now);
                                     CrowdSubmission submission = new CrowdSubmission(UUID.randomUUID(), tenantId,
                                             task.id(), participant, evidence, responseText, now, now,
-                                            SubmissionStatus.SUBMITTED, null, null);
+                                            SubmissionStatus.SUBMITTED, null, null, 1);
                                     return assignments.save(submitted)
                                             .onItem().transformToUni(ignored -> submissions.save(submission));
+                                });
+                    });
+        }));
+    }
+
+    /** Resubmits the same submission after reviewer feedback; history remains append-only. */
+    public Uni<CrowdSubmission> resubmit(UUID submissionId, List<String> replacementEvidenceDocumentIds,
+            String replacementResponseText, Instant now) {
+        Objects.requireNonNull(submissionId, "submissionId");
+        Objects.requireNonNull(replacementEvidenceDocumentIds, "replacementEvidenceDocumentIds");
+        Objects.requireNonNull(now, "now");
+        List<String> evidence = List.copyOf(replacementEvidenceDocumentIds);
+        return unitOfWork.execute(() -> Uni.createFrom().deferred(() -> {
+            var tenantId = executionContext.requireTenant();
+            String participant = participants.requiredParticipantPartyId();
+            return submissions.findForReviewByTenantAndId(tenantId, submissionId)
+                    .onItem().transform(optional -> optional.orElseThrow(
+                            () -> new IllegalArgumentException("Submission not found")))
+                    .onItem().transformToUni(current -> {
+                        if (!current.participantPartyId().equals(participant))
+                            return Uni.createFrom().failure(new SecurityException(
+                                    "Submission does not belong to the authenticated participant"));
+                        return tasks.findByTenantAndId(tenantId, current.taskId())
+                                .onItem().transform(optional -> optional.orElseThrow(
+                                        () -> new IllegalArgumentException("Task not found")))
+                                .onItem().transformToUni(task -> {
+                                    if (!now.isBefore(task.closesAt()))
+                                        return Uni.createFrom().failure(new IllegalStateException("Task resubmission deadline has passed"));
+                                    try {
+                                        return submissions.save(current.resubmit(evidence, replacementResponseText, now));
+                                    } catch (RuntimeException failure) {
+                                        return Uni.createFrom().failure(failure);
+                                    }
                                 });
                     });
         }));
@@ -78,7 +113,15 @@ public final class SubmissionApplicationService {
                     .onItem().transform(optional -> optional.orElseThrow(
                             () -> new IllegalArgumentException("Submission not found")))
                     .onItem().transformToUni(current -> {
-                        CrowdSubmission reviewed = current.review(decision, note, reviewerPartyId, now);
+                        CrowdSubmission reviewed;
+                        try {
+                            reviewed = current.review(decision, note, reviewerPartyId, now);
+                        } catch (RuntimeException failure) {
+                            return Uni.createFrom().failure(failure);
+                        }
+                        CrowdSubmissionReview history = new CrowdSubmissionReview(UUID.randomUUID(),
+                                tenantId, current.id(), current.revisionNumber(), decision, note,
+                                reviewerPartyId, now);
                         return tasks.findByTenantAndId(tenantId, current.taskId())
                                 .onItem().transform(optional -> optional.orElseThrow(
                                         () -> new IllegalArgumentException("Task not found")))
@@ -96,6 +139,7 @@ public final class SubmissionApplicationService {
                                         completeAssignment = Uni.createFrom().voidItem();
                                     }
                                     return completeAssignment
+                                            .onItem().transformToUni(ignored -> submissions.appendReviewHistory(history))
                                             .onItem().transformToUni(ignored -> submissions.save(reviewed))
                                             .onItem().transformToUni(saved -> {
                                                 if (decision != SubmissionStatus.APPROVED)
