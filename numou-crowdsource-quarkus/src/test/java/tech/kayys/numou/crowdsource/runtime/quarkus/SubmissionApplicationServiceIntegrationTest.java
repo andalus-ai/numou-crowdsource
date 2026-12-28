@@ -1,6 +1,7 @@
 package tech.kayys.numou.crowdsource.runtime.quarkus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,6 +21,7 @@ import tech.kayys.numou.crowdsource.adapter.postgres.CampaignEntity;
 import tech.kayys.numou.crowdsource.adapter.postgres.OutboxEventEntity;
 import tech.kayys.numou.crowdsource.adapter.postgres.OutboxPanacheRepository;
 import tech.kayys.numou.crowdsource.adapter.postgres.SubmissionRepositoryAdapter;
+import tech.kayys.numou.crowdsource.adapter.postgres.SubmissionReviewEntity;
 import tech.kayys.numou.crowdsource.adapter.postgres.TaskEntity;
 import tech.kayys.numou.crowdsource.adapter.postgres.TenantScopedId;
 import tech.kayys.numou.crowdsource.application.SubmissionApplicationService;
@@ -106,6 +108,55 @@ class SubmissionApplicationServiceIntegrationTest {
 
 
     @Test
+    void revisionRequestIsRecordedAndParticipantCanResubmitSameSubmissionBeforeDeadline() {
+        Fixture fixture = seedSubmittedWork();
+
+        CrowdSubmission revisionRequested = submissions.review(fixture.submissionId(),
+                SubmissionStatus.REVISION_REQUESTED, "Attach a signed field report", NOW.plusSeconds(30))
+                .await().indefinitely();
+        assertEquals(SubmissionStatus.REVISION_REQUESTED, revisionRequested.status());
+
+        CrowdSubmission revised = submissions.resubmit(fixture.submissionId(),
+                List.of("document-revised-evidence"), "Updated field report", NOW.plusSeconds(60))
+                .await().indefinitely();
+
+        assertEquals(fixture.submissionId(), revised.id());
+        assertEquals(2, revised.revisionNumber());
+        assertEquals(SubmissionStatus.SUBMITTED, revised.status());
+        assertEquals(List.of("document-revised-evidence"), revised.evidenceDocumentIds());
+        assertNull(revised.reviewerPartyId());
+        assertNull(revised.reviewNote());
+
+        List<SubmissionReviewEntity> history = Panache.withSession(() ->
+                Panache.getSession().onItem().transformToUni(session ->
+                        session.createQuery("from SubmissionReviewEntity where tenantId = ?1 and submissionId = ?2",
+                                SubmissionReviewEntity.class)
+                                .setParameter(1, TENANT.value())
+                                .setParameter(2, fixture.submissionId())
+                                .getResultList())).await().indefinitely();
+        assertEquals(1, history.size());
+        assertEquals(1, history.get(0).revisionNumber);
+        assertEquals(SubmissionStatus.REVISION_REQUESTED, history.get(0).decision);
+        assertEquals("Attach a signed field report", history.get(0).feedback);
+    }
+
+    @Test
+    void resubmissionAfterTaskDeadlineIsRejected() {
+        Fixture fixture = seedSubmittedWork();
+        submissions.review(fixture.submissionId(), SubmissionStatus.REVISION_REQUESTED,
+                "Please update evidence", NOW.plusSeconds(30)).await().indefinitely();
+
+        assertThrows(RuntimeException.class, () -> submissions.resubmit(fixture.submissionId(),
+                List.of("document-too-late"), "Late response", NOW.plusSeconds(1800))
+                .await().indefinitely());
+        CrowdSubmission unchanged = Panache.withSession(() -> submissionRepository
+                .findByTenantAndId(TENANT, fixture.submissionId()))
+                .await().indefinitely().orElseThrow();
+        assertEquals(1, unchanged.revisionNumber());
+        assertEquals(SubmissionStatus.REVISION_REQUESTED, unchanged.status());
+    }
+
+    @Test
     void competingApplicationServiceReviewDecisionsSerializeOnTheSubmissionRow() {
         Fixture fixture = seedSubmittedWork();
 
@@ -163,7 +214,7 @@ class SubmissionApplicationServiceIntegrationTest {
                 NOW.plusSeconds(1800), AssignmentStatus.SUBMITTED, NOW);
         CrowdSubmission submission = new CrowdSubmission(submissionId, TENANT, taskId,
                 "party-test-participant", List.of("document-test-evidence"), "field evidence",
-                NOW.minusSeconds(10), NOW, SubmissionStatus.SUBMITTED, null, null);
+                NOW.minusSeconds(10), NOW, SubmissionStatus.SUBMITTED, null, null, 1);
 
         Panache.withTransaction(() -> Panache.getSession().onItem().transformToUni(session ->
                 session.persist(campaign)

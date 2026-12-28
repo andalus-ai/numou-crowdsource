@@ -47,8 +47,17 @@ The adapters join the caller's Foundation UnitOfWork and do not create their own
 ## Assignment expiry worker
 `AssignmentExpiryApplicationService.expireDue(batchSize, now)` expires due, unsubmitted CLAIMED assignments for the current tenant inside the Foundation UnitOfWork. The PostgreSQL adapter selects rows ordered by expiry using `FOR UPDATE SKIP LOCKED`, so concurrent workers can process disjoint batches. The transition is committed before those assignments stop consuming task capacity. SUBMITTED assignments are deliberately excluded; review must resolve them. The host scheduler must establish a trusted tenant execution context and invoke the worker per tenant; Crowdsource does not run an unscoped cross-tenant sweep. Outbox dispatch follows the same rule: the service resolves the tenant from `ExecutionContextProvider`, and the PostgreSQL claim query filters by tenant before leasing.
 
+## Submission review and revision lifecycle
+- A submission keeps one stable ID across revision attempts; `revisionNumber` begins at 1 and increments only on successful resubmission.
+- Review decisions are append-only in `crowd_submission_review`, uniquely keyed by tenant, submission, and revision. Each decision records reviewer Party ID, decision, feedback, and timestamp.
+- A `REVISION_REQUESTED` decision requires actionable feedback. The current submission returns to `SUBMITTED` only through the authenticated participant's resubmit use case; a reviewer cannot decide the same revision again before resubmission.
+- Resubmission replaces the evidence Document ID list and response text, clears current reviewer fields, updates `submittedAt`, and increments `revisionNumber`. Historical review rows preserve prior feedback and decision.
+- Resubmission is rejected at or after the task `closesAt`. Evidence binaries remain owned by Document/Media.
+- The review-history insert and current submission update run in the same Foundation UnitOfWork transaction. A failed write must roll back both.
+- Approval continues to complete the participant assignment and append Finance-facing reward eligibility in the same transaction. Revision requests do not complete the assignment or trigger Finance events.
+
 ## Next slices
-1. Add resubmission after revision and a deliberate assignment release/cancellation use case.
+1. Complete the participant assignment release/cancellation lifecycle (tracked separately).
 2. Add dispute/appeal lifecycle and moderation safeguards.
 3. Add worker observability and operational reporting.
 
