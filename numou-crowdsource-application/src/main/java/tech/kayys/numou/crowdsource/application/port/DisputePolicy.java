@@ -5,5 +5,6 @@ import tech.kayys.numou.crowdsource.domain.CrowdSubmission;
 
 /** Host-owned policy for appeal eligibility and resolution deadlines. */
 public interface DisputePolicy {
+    Instant appealDeadline(CrowdSubmission rejectedSubmission);
     Instant resolutionDeadline(CrowdSubmission rejectedSubmission, Instant openedAt);
 }
