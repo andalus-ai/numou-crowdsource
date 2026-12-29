@@ -10,14 +10,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import tech.kayys.numou.crowdsource.adapter.postgres.DisputeRepositoryAdapter;
-import tech.kayys.numou.crowdsource.adapter.postgres.OutboxPanacheRepository;
+import tech.kayys.numou.crowdsource.adapter.postgres.*;
 import tech.kayys.numou.crowdsource.application.DisputeApplicationService;
-import tech.kayys.numou.crowdsource.domain.DisputeOutcome;
-import tech.kayys.numou.crowdsource.domain.DisputeStatus;
-import tech.kayys.numou.crowdsource.domain.CrowdSubmission;
-import tech.kayys.numou.crowdsource.domain.SubmissionStatus;
 import tech.kayys.numou.crowdsource.application.port.SubmissionRepository;
+import tech.kayys.numou.crowdsource.domain.*;
 import tech.kayys.numou.foundation.domain.tenant.TenantId;
 
 @QuarkusTest
@@ -33,13 +29,7 @@ class DisputeApplicationServiceIntegrationTest {
 
     @Test
     void participantCanAppealRejectedRevisionAndIndependentAdjudicatorResolutionIsAudited() {
-        UUID submissionId = UUID.randomUUID();
-        CrowdSubmission rejected = new CrowdSubmission(submissionId, TENANT, UUID.randomUUID(),
-                "party-test-participant", List.of("document-original"), "original response",
-                NOW, NOW, SubmissionStatus.REJECTED, "Insufficient evidence",
-                "party-test-reviewer", 2);
-        Panache.withTransaction(() -> submissions.save(rejected)).await().indefinitely();
-
+        UUID submissionId = seedRejectedSubmission();
         var opened = disputes.open(submissionId, "The reviewer overlooked the signed report",
                 List.of("document-appeal"), NOW.plusSeconds(30)).await().indefinitely();
         assertEquals(DisputeStatus.OPEN, opened.status());
@@ -69,11 +59,7 @@ class DisputeApplicationServiceIntegrationTest {
 
     @Test
     void duplicateActiveAppealIsRejected() {
-        UUID submissionId = UUID.randomUUID();
-        CrowdSubmission rejected = new CrowdSubmission(submissionId, TENANT, UUID.randomUUID(),
-                "party-test-participant", List.of("document-original"), "original response",
-                NOW, NOW, SubmissionStatus.REJECTED, "Rejected", "party-test-reviewer", 1);
-        Panache.withTransaction(() -> submissions.save(rejected)).await().indefinitely();
+        UUID submissionId = seedRejectedSubmission();
         disputes.open(submissionId, "Appeal one", List.of(), NOW.plusSeconds(10)).await().indefinitely();
         assertThrows(RuntimeException.class, () -> disputes.open(submissionId, "Appeal two",
                 List.of(), NOW.plusSeconds(20)).await().indefinitely());
@@ -81,12 +67,44 @@ class DisputeApplicationServiceIntegrationTest {
 
     @Test
     void appealAfterPolicyDeadlineIsRejected() {
-        UUID submissionId = UUID.randomUUID();
-        CrowdSubmission rejected = new CrowdSubmission(submissionId, TENANT, UUID.randomUUID(),
-                "party-test-participant", List.of("document-original"), "original response",
-                NOW, NOW, SubmissionStatus.REJECTED, "Rejected", "party-test-reviewer", 1);
-        Panache.withTransaction(() -> submissions.save(rejected)).await().indefinitely();
+        UUID submissionId = seedRejectedSubmission();
         assertThrows(RuntimeException.class, () -> disputes.open(submissionId, "Late appeal",
                 List.of(), NOW.plusSeconds(7 * 24 * 3600L + 1)).await().indefinitely());
+    }
+
+    private UUID seedRejectedSubmission() {
+        UUID campaignId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID submissionId = UUID.randomUUID();
+        CampaignEntity campaign = new CampaignEntity();
+        campaign.key = new TenantScopedId(TENANT.value(), campaignId);
+        campaign.ownerPartyId = "party-test-owner";
+        campaign.title = "Dispute integration campaign";
+        campaign.description = "";
+        campaign.startsAt = NOW.minusSeconds(60);
+        campaign.endsAt = NOW.plusSeconds(3600);
+        campaign.createdAt = NOW;
+        campaign.updatedAt = NOW;
+        campaign.status = CampaignStatus.PUBLISHED;
+
+        TaskEntity task = new TaskEntity();
+        task.key = new TenantScopedId(TENANT.value(), taskId);
+        task.campaignId = campaignId;
+        task.title = "Dispute integration task";
+        task.description = "";
+        task.capacity = 1;
+        task.rewardPolicyId = "reward-policy-test";
+        task.opensAt = NOW.minusSeconds(60);
+        task.closesAt = NOW.plusSeconds(3600);
+        task.status = TaskStatus.OPEN;
+
+        CrowdSubmission rejected = new CrowdSubmission(submissionId, TENANT, taskId,
+                "party-test-participant", List.of("document-original"), "original response",
+                NOW, NOW, SubmissionStatus.REJECTED, "Rejected", "party-test-reviewer", 2);
+        Panache.withTransaction(() -> Panache.getSession().onItem().transformToUni(session ->
+                session.persist(campaign).chain(() -> session.persist(task))
+                        .chain(() -> submissions.save(rejected)).replaceWithVoid()))
+                .await().indefinitely();
+        return submissionId;
     }
 }
