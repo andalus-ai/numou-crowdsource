@@ -25,8 +25,8 @@ public class DisputeRepositoryAdapter implements DisputeRepository {
 
     @Override
     public Uni<Optional<CrowdSubmissionDispute>> findOpenBySubmission(TenantId tenantId, UUID submissionId) {
-        return disputes.find("key.tenantId = ?1 and submissionId = ?2 and status in (?3, ?4)",
-                tenantId.value(), submissionId, DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW)
+        return disputes.find("key.tenantId = ?1 and submissionId = ?2 and status = ?3",
+                tenantId.value(), submissionId, DisputeStatus.OPEN)
                 .firstResult().onItem().transform(entity ->
                         Optional.ofNullable(entity).map(DisputeRepositoryAdapter::domain));
     }
