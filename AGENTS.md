@@ -19,6 +19,11 @@ This repository owns the standalone Numou Crowdsource capability: campaigns, tas
 - Expire only CLAIMED assignments. SUBMITTED assignments remain capacity-consuming until review resolves them. Domain expiry must reject transitions before `expiresAt`.
 - Use row_version for optimistic concurrency; reject stale writes rather than overwriting newer state.
 - Party/Identity owns participant and campaign-owner identity; store Party references, not duplicate profiles.
+- Appeal filing is participant-only and only follows a rejected submission. Lock the tenant-scoped submission before checking its status or active appeal; enforce one active appeal per submission with a partial unique index.
+- Appeal filing and resolution deadlines are host policy through `DisputePolicy`; do not hard-code jurisdictional windows.
+- Dispute adjudicators come from a separate trusted `DisputeAdjudicatorContext` and must differ from both appellant and original reviewer. Never reuse the ordinary reviewer identity implicitly.
+- Persist dispute evidence as Document IDs only. Resolve with an explicit `UPHELD`, `OVERTURNED`, or `REMANDED` outcome and append a versioned resolution outbox event in the same Foundation UnitOfWork.
+- A dispute outcome must not silently rewrite submission review state, complete assignments, or create Finance payables. Host workflow handles any permitted follow-up; Finance remains responsible for money and settlement.
 - Document/Media owns evidence binaries; store document references only.
 - Finance owns reward money, escrow/holds, payables, settlement, payouts, refunds, and ledger entries. Crowdsource owns reward eligibility decisions/references, not a wallet.
 - Project/Workforce integrations are optional ports. Gamelan may orchestrate workflows but must not contain domain invariants.
@@ -35,6 +40,7 @@ This repository owns the standalone Numou Crowdsource capability: campaigns, tas
 - Campaign and task repositories use tenant-scoped composite keys.
 - Assignment claims serialize tenant/idempotency-key retries with a transaction-scoped PostgreSQL advisory lock, then lock the tenant-scoped task row before checking active capacity.
 - Submission persistence stores Document IDs as JSONB references and scopes lookups by the tenant-composite key.
+- Dispute persistence uses tenant-composite keys, tenant-scoped pessimistic locks, one-active-appeal uniqueness, and a resolution event outbox adapter.
 - Reward eligibility writes a versioned JSONB outbox event with a deterministic event ID and tenant-scoped idempotency key.
 - Outbox dispatch claims bounded batches with `FOR UPDATE SKIP LOCKED`, persists worker leases, recovers expired leases, and supports tenant-scoped publish/failure acknowledgements. The application dispatcher uses bounded retry backoff and dead-letters after 12 failures; the host must provide the transport publisher.
 - All adapters participate in the caller's Foundation UnitOfWork. No adapter opens or commits a separate transaction.
@@ -76,9 +82,9 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 ## Quarkus composition module
 
 - `numou-crowdsource-quarkus` is the production CDI composition boundary; keep application services framework-neutral.
-- It produces the campaign, task participation, submission, outbox dispatch, and dead-letter operations services from repository/outbox ports. The host must provide `OutboxOperationsAuthorization` for dead-letter inspection and replay.
+- It produces the campaign, task participation, submission, dispute/appeal, outbox dispatch, and dead-letter operations services from repository/outbox ports. The host must provide `OutboxOperationsAuthorization` for dead-letter inspection and replay.
 - Reuse Core's `numou-aggregate-persistence` `PgUnitOfWork` CDI bean. Do not add a Crowdsource-local UnitOfWork implementation or test-only transaction substitute.
-- The host must supply trusted CDI implementations of Foundation `ExecutionContextProvider` and Crowdsource `ParticipantContext` and `ReviewerContext`.
+- The host must supply trusted CDI implementations of Foundation `ExecutionContextProvider`, Crowdsource `ParticipantContext` and `ReviewerContext`, `DisputeAdjudicatorContext`, and `DisputePolicy`.
 - Do not provide anonymous/default tenant or Party identity beans. Missing trust-boundary dependencies should fail application startup.
 - Never infer a Party ID from Foundation `ActorId`, an unverified request header, or a user-controlled field.
 - The composition module must not own authentication, authorization policy, Party identity persistence, or transaction semantics.
