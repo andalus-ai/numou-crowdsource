@@ -50,19 +50,39 @@ public final class DisputeApplicationService {
                             return Uni.createFrom().failure(new IllegalStateException("Only rejected submissions may be appealed"));
                         if (now.isBefore(submission.updatedAt()))
                             return Uni.createFrom().failure(new IllegalArgumentException("Appeal time precedes rejection"));
-                        if (now.isAfter(policy.appealDeadline(submission)))
+                        Instant appealDeadline = Objects.requireNonNull(policy.appealDeadline(submission), "appealDeadline");
+                        if (now.isAfter(appealDeadline))
                             return Uni.createFrom().failure(new IllegalStateException("Appeal filing deadline has passed"));
                         return disputes.findOpenBySubmission(tenant, submissionId)
                                 .onItem().transformToUni(existing -> {
                                     if (existing.isPresent())
                                         return Uni.createFrom().failure(new IllegalStateException("An active dispute already exists"));
-                                    var deadline = policy.resolutionDeadline(submission, now);
+                                    Instant deadline = Objects.requireNonNull(
+                                            policy.resolutionDeadline(submission, now), "resolutionDeadline");
                                     var dispute = CrowdSubmissionDispute.open(UUID.randomUUID(), tenant,
                                             submissionId, submission.revisionNumber(), appellant,
                                             submission.reviewerPartyId(), reason, evidence, now, deadline);
                                     return disputes.save(dispute)
                                             .onItem().transformToUni(saved -> outbox.appendOpened(saved, now).replaceWith(saved));
                                 });
+                    });
+        }));
+    }
+
+    /** The appellant may withdraw only while the dispute is still unassigned. */
+    public Uni<CrowdSubmissionDispute> withdraw(UUID disputeId, Instant now) {
+        Objects.requireNonNull(disputeId);
+        Objects.requireNonNull(now);
+        return unitOfWork.execute(() -> Uni.createFrom().deferred(() -> {
+            var tenant = executionContext.requireTenant();
+            String appellant = participants.requiredParticipantPartyId();
+            return disputes.lockDispute(tenant, disputeId)
+                    .onItem().transform(optional -> optional.orElseThrow(
+                            () -> new IllegalArgumentException("Dispute not found")))
+                    .onItem().transformToUni(current -> {
+                        CrowdSubmissionDispute withdrawn = current.withdraw(appellant);
+                        return disputes.save(withdrawn).onItem().transformToUni(saved ->
+                                outbox.appendWithdrawn(saved, appellant, now).replaceWith(saved));
                     });
         }));
     }
