@@ -185,6 +185,93 @@ class CrowdsourcePostgresSchemaTest {
         });
         assertEquals("23514", auditPairViolation.getSQLState());
     }
+    @Test
+    void submissionRevisionSnapshotsAreImmutableAndTenantScoped() throws Exception {
+        UUID campaignId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID submissionId = UUID.randomUUID();
+        insertCampaign(TENANT_A, campaignId);
+        insertTask(TENANT_A, taskId, campaignId, 1);
+
+        try (Connection connection = connection();
+             PreparedStatement submission = connection.prepareStatement("""
+                     INSERT INTO crowd_submission
+                     (id, tenant_id, task_id, participant_party_id, evidence_document_ids,
+                      response_text, submitted_at, updated_at, status, revision_number)
+                     VALUES (?, ?, ?, 'party-revision', '["doc-v1"]'::jsonb,
+                             'first response', ?, ?, 'REVISION_REQUESTED', 1)
+                     """)) {
+            submission.setObject(1, submissionId);
+            submission.setObject(2, TENANT_A);
+            submission.setObject(3, taskId);
+            submission.setObject(4, NOW);
+            submission.setObject(5, NOW);
+            submission.executeUpdate();
+        }
+
+        insertSubmissionRevision(TENANT_A, submissionId, 1, "[\"doc-v1\"]", "first response", NOW);
+        try (Connection connection = connection();
+             PreparedStatement update = connection.prepareStatement("""
+                     UPDATE crowd_submission
+                        SET evidence_document_ids = '["doc-v2"]'::jsonb,
+                            response_text = 'revised response', revision_number = 2
+                      WHERE tenant_id = ? AND id = ?
+                     """)) {
+            update.setObject(1, TENANT_A);
+            update.setObject(2, submissionId);
+            assertEquals(1, update.executeUpdate());
+        }
+        insertSubmissionRevision(TENANT_A, submissionId, 2, "[\"doc-v2\"]", "revised response", NOW.plusSeconds(60));
+
+        try (Connection connection = connection();
+             PreparedStatement query = connection.prepareStatement("""
+                     SELECT revision_number, evidence_document_ids::text, response_text
+                       FROM crowd_submission_revision
+                      WHERE tenant_id = ? AND submission_id = ?
+                      ORDER BY revision_number
+                     """)) {
+            query.setObject(1, TENANT_A);
+            query.setObject(2, submissionId);
+            try (var rows = query.executeQuery()) {
+                rows.next();
+                assertEquals(1, rows.getInt("revision_number"));
+                assertEquals("[\"doc-v1\"]", rows.getString("evidence_document_ids"));
+                assertEquals("first response", rows.getString("response_text"));
+                rows.next();
+                assertEquals(2, rows.getInt("revision_number"));
+                assertEquals("[\"doc-v2\"]", rows.getString("evidence_document_ids"));
+                assertEquals("revised response", rows.getString("response_text"));
+            }
+        }
+
+        SQLException duplicateRevision = assertThrows(SQLException.class,
+                () -> insertSubmissionRevision(TENANT_A, submissionId, 2, "[\"doc-other\"]", "duplicate", NOW));
+        assertEquals("23505", duplicateRevision.getSQLState());
+
+        SQLException crossTenantReference = assertThrows(SQLException.class,
+                () -> insertSubmissionRevision(TENANT_B, submissionId, 1, "[\"doc-x\"]", "wrong tenant", NOW));
+        assertEquals("23503", crossTenantReference.getSQLState());
+    }
+
+    private static void insertSubmissionRevision(UUID tenant, UUID submissionId, int revision,
+            String evidenceJson, String response, Instant submittedAt) throws SQLException {
+        try (Connection connection = connection();
+             PreparedStatement statement = connection.prepareStatement("""
+                     INSERT INTO crowd_submission_revision
+                     (id, tenant_id, submission_id, revision_number, evidence_document_ids, response_text, submitted_at)
+                     VALUES (?, ?, ?, ?, ?::jsonb, ?, ?)
+                     """)) {
+            statement.setObject(1, UUID.randomUUID());
+            statement.setObject(2, tenant);
+            statement.setObject(3, submissionId);
+            statement.setInt(4, revision);
+            statement.setString(5, evidenceJson);
+            statement.setString(6, response);
+            statement.setObject(7, submittedAt);
+            statement.executeUpdate();
+        }
+    }
+
     private static void insertCampaign(UUID tenant, UUID campaignId) throws SQLException {
         try (Connection connection = connection();
              PreparedStatement statement = connection.prepareStatement("""
