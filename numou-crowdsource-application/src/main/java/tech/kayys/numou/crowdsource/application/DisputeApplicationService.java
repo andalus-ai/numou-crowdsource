@@ -60,7 +60,8 @@ public final class DisputeApplicationService {
                                     var dispute = CrowdSubmissionDispute.open(UUID.randomUUID(), tenant,
                                             submissionId, submission.revisionNumber(), appellant,
                                             submission.reviewerPartyId(), reason, evidence, now, deadline);
-                                    return disputes.save(dispute);
+                                    return disputes.save(dispute)
+                                            .onItem().transformToUni(saved -> outbox.appendOpened(saved, now).replaceWith(saved));
                                 });
                     });
         }));
