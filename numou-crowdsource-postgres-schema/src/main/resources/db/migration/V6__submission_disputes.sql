@@ -15,8 +15,7 @@ CREATE TABLE crowd_submission_dispute (
     outcome VARCHAR(24),
     resolution_note TEXT,
     resolved_at TIMESTAMPTZ,
-    CONSTRAINT pk_crowd_submission_dispute PRIMARY KEY (id),
-    CONSTRAINT uq_crowd_submission_dispute_tenant_id UNIQUE (tenant_id, id),
+    CONSTRAINT pk_crowd_submission_dispute PRIMARY KEY (tenant_id, id),
     CONSTRAINT fk_crowd_submission_dispute_submission
         FOREIGN KEY (tenant_id, submission_id)
         REFERENCES crowd_submission (tenant_id, id),
