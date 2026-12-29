@@ -72,7 +72,7 @@ The adapters join the caller's Foundation UnitOfWork and do not create their own
 
 ## PostgreSQL integration verification
 The PostgreSQL adapter test suite includes Testcontainers-backed checks against PostgreSQL 16:
-- Flyway applies the packaged V1–V4 and V6 migrations, including dead-letter replay audit constraints and dispute schema constraints.
+- Flyway applies the packaged V1–V6 migrations (V5 from the immutable submission revision-history change must be applied before V6), including dead-letter replay audit constraints and dispute schema constraints.
 - Composite tenant foreign keys reject cross-tenant task-to-campaign references.
 - Active participant assignment and tenant-wide assignment idempotency constraints reject duplicates.
 - Reward eligibility outbox idempotency is unique per tenant.
