@@ -50,6 +50,8 @@ public final class DisputeApplicationService {
                             return Uni.createFrom().failure(new IllegalStateException("Only rejected submissions may be appealed"));
                         if (now.isBefore(submission.updatedAt()))
                             return Uni.createFrom().failure(new IllegalArgumentException("Appeal time precedes rejection"));
+                        if (now.isAfter(policy.appealDeadline(submission)))
+                            return Uni.createFrom().failure(new IllegalStateException("Appeal filing deadline has passed"));
                         return disputes.findOpenBySubmission(tenant, submissionId)
                                 .onItem().transformToUni(existing -> {
                                     if (existing.isPresent())
