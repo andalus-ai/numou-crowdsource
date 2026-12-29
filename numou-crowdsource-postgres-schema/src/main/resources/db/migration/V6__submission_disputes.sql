@@ -25,7 +25,7 @@ CREATE TABLE crowd_submission_dispute (
         CHECK (jsonb_typeof(evidence_document_ids) = 'array'),
     CONSTRAINT ck_crowd_submission_dispute_deadline CHECK (resolution_deadline > opened_at),
     CONSTRAINT ck_crowd_submission_dispute_status
-        CHECK (status IN ('OPEN', 'UNDER_REVIEW', 'RESOLVED', 'WITHDRAWN')),
+        CHECK (status IN ('OPEN', 'RESOLVED', 'WITHDRAWN')),
     CONSTRAINT ck_crowd_submission_dispute_resolution
         CHECK (
             (status = 'RESOLVED' AND adjudicator_party_id IS NOT NULL
@@ -39,7 +39,7 @@ CREATE TABLE crowd_submission_dispute (
 
 CREATE UNIQUE INDEX uq_crowd_submission_dispute_active
     ON crowd_submission_dispute (tenant_id, submission_id)
-    WHERE status IN ('OPEN', 'UNDER_REVIEW');
+    WHERE status = 'OPEN';
 CREATE INDEX ix_crowd_submission_dispute_deadline
     ON crowd_submission_dispute (tenant_id, status, resolution_deadline);
 CREATE INDEX ix_crowd_submission_dispute_submission_history
