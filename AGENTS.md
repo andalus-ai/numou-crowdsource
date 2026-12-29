@@ -93,7 +93,7 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 
 ## Outbox delivery rules
 
-- Apply V2 before using dispatch leasing and V3 before using replay audit fields; V1 remains the transactional append schema.
+- Apply migrations in order. V5 (immutable submission revision snapshots) is introduced by PR #17 and is a prerequisite for this branch's V6 dispute migration; do not merge/deploy V6 before V5 is merged and applied. V6 adds dispute storage. V1 remains the transactional append schema.
 - Resolve one tenant from the trusted Foundation execution context per dispatch invocation. Claim rows in a short UnitOfWork using both `tenant_id = :tenantId` and `FOR UPDATE SKIP LOCKED`, then persist a durable lease. A lease expires and can be reclaimed after worker failure. Do not add a global tenant sweep.
 - Never call an external broker/HTTP transport while holding the database transaction used to claim rows.
 - Acknowledge, retry, and dead-letter only when the supplied worker ID still owns the lease; include tenant ID in every state mutation.
