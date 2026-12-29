@@ -15,7 +15,8 @@ CREATE TABLE crowd_submission_revision (
         UNIQUE (tenant_id, submission_id, revision_number),
     CONSTRAINT ck_crowd_submission_revision_number CHECK (revision_number >= 1),
     CONSTRAINT ck_crowd_submission_revision_content
-        CHECK (jsonb_array_length(evidence_document_ids) > 0 OR length(btrim(response_text)) > 0)
+        CHECK (jsonb_typeof(evidence_document_ids) = 'array'
+            AND (jsonb_array_length(evidence_document_ids) > 0 OR length(btrim(response_text)) > 0))
 );
 
 CREATE INDEX ix_crowd_submission_revision_history
