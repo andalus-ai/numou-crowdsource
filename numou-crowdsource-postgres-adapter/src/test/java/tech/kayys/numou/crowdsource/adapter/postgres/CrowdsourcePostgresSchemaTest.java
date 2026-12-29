@@ -185,6 +185,73 @@ class CrowdsourcePostgresSchemaTest {
         });
         assertEquals("23514", auditPairViolation.getSQLState());
     }
+    @Test
+    void disputeEnforcesTenantOwnershipAndOneActiveAppealPerSubmission() throws Exception {
+        UUID campaignId = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        UUID submissionId = UUID.randomUUID();
+        insertCampaign(TENANT_A, campaignId);
+        insertTask(TENANT_A, taskId, campaignId, 1);
+        try (Connection connection = connection();
+             PreparedStatement submission = connection.prepareStatement("""
+                     INSERT INTO crowd_submission
+                     (id, tenant_id, task_id, participant_party_id, evidence_document_ids,
+                      response_text, submitted_at, updated_at, status, reviewer_party_id)
+                     VALUES (?, ?, ?, 'party-appellant', '["doc-submitted"]'::jsonb,
+                             'submission', ?, ?, 'REJECTED', 'party-reviewer')
+                     """)) {
+            submission.setObject(1, submissionId);
+            submission.setObject(2, TENANT_A);
+            submission.setObject(3, taskId);
+            submission.setObject(4, NOW);
+            submission.setObject(5, NOW.plusSeconds(10));
+            submission.executeUpdate();
+        }
+        insertDispute(TENANT_A, UUID.randomUUID(), submissionId, "OPEN");
+        SQLException activeDuplicate = assertThrows(SQLException.class,
+                () -> insertDispute(TENANT_A, UUID.randomUUID(), submissionId, "OPEN"));
+        assertEquals("23505", activeDuplicate.getSQLState());
+
+        // Resolved disputes remain in history; a later appeal can be filed as a new record.
+        try (Connection connection = connection();
+             PreparedStatement resolve = connection.prepareStatement("""
+                     UPDATE crowd_submission_dispute
+                        SET status = 'RESOLVED', adjudicator_party_id = 'party-independent',
+                            outcome = 'UPHELD', resolution_note = 'Decision upheld', resolved_at = ?
+                      WHERE tenant_id = ? AND submission_id = ?
+                     """)) {
+            resolve.setObject(1, NOW.plusSeconds(120));
+            resolve.setObject(2, TENANT_A);
+            resolve.setObject(3, submissionId);
+            assertEquals(1, resolve.executeUpdate());
+        }
+        insertDispute(TENANT_A, UUID.randomUUID(), submissionId, "OPEN");
+
+        SQLException crossTenant = assertThrows(SQLException.class,
+                () -> insertDispute(TENANT_B, UUID.randomUUID(), submissionId, "OPEN"));
+        assertEquals("23503", crossTenant.getSQLState());
+    }
+
+    private static void insertDispute(UUID tenant, UUID id, UUID submissionId, String status) throws SQLException {
+        try (Connection connection = connection();
+             PreparedStatement statement = connection.prepareStatement("""
+                     INSERT INTO crowd_submission_dispute
+                     (id, tenant_id, submission_id, submission_revision, appellant_party_id,
+                      original_reviewer_party_id, reason, evidence_document_ids, opened_at,
+                      resolution_deadline, status)
+                     VALUES (?, ?, ?, 1, 'party-appellant', 'party-reviewer',
+                             'Appeal reason', '["doc-appeal"]'::jsonb, ?, ?, ?)
+                     """)) {
+            statement.setObject(1, id);
+            statement.setObject(2, tenant);
+            statement.setObject(3, submissionId);
+            statement.setObject(4, NOW.plusSeconds(20));
+            statement.setObject(5, NOW.plusSeconds(3600));
+            statement.setString(6, status);
+            statement.executeUpdate();
+        }
+    }
+
     private static void insertCampaign(UUID tenant, UUID campaignId) throws SQLException {
         try (Connection connection = connection();
              PreparedStatement statement = connection.prepareStatement("""
