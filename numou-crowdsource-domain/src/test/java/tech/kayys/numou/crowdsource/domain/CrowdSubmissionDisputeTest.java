@@ -54,6 +54,19 @@ class CrowdSubmissionDisputeTest {
     }
 
     @Test
+    void onlyTheAppellantCanWithdrawAnUnassignedOpenDispute() {
+        CrowdSubmissionDispute dispute = open();
+        assertThrows(SecurityException.class, () -> dispute.withdraw("party-someone-else"));
+        CrowdSubmissionDispute withdrawn = dispute.withdraw("party-appellant");
+        assertEquals(DisputeStatus.WITHDRAWN, withdrawn.status());
+        assertEquals(DisputeStatus.OPEN, dispute.status(), "The original snapshot remains unchanged");
+        assertThrows(IllegalStateException.class, () -> withdrawn.withdraw("party-appellant"));
+        assertThrows(IllegalStateException.class, () -> dispute.resolve("party-independent-adjudicator",
+                DisputeOutcome.UPHELD, "Already withdrawn", OPENED.plusSeconds(30))
+                .withdraw("party-appellant"));
+    }
+
+    @Test
     void rejectsInvalidAppealEvidenceAndResolution() {
         assertThrows(IllegalArgumentException.class, () -> CrowdSubmissionDispute.open(
                 UUID.randomUUID(), TENANT, UUID.randomUUID(), 1, "appellant", "reviewer",
