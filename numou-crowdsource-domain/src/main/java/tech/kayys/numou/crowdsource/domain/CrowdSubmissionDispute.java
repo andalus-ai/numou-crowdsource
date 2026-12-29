@@ -29,8 +29,8 @@ public record CrowdSubmissionDispute(UUID id, TenantId tenantId, UUID submission
         Objects.requireNonNull(status, "status");
         if (status == DisputeStatus.RESOLVED) {
             adjudicatorPartyId = required(adjudicatorPartyId, "adjudicatorPartyId");
-            if (adjudicatorPartyId.equals(originalReviewerPartyId))
-                throw new IllegalArgumentException("Original reviewer cannot adjudicate their own decision");
+            if (adjudicatorPartyId.equals(originalReviewerPartyId) || adjudicatorPartyId.equals(appellantPartyId))
+                throw new IllegalArgumentException("Adjudicator must be independent of the appellant and original reviewer");
             Objects.requireNonNull(outcome, "outcome");
             resolutionNote = required(resolutionNote, "resolutionNote");
             Objects.requireNonNull(resolvedAt, "resolvedAt");
@@ -51,8 +51,6 @@ public record CrowdSubmissionDispute(UUID id, TenantId tenantId, UUID submission
         if (status != DisputeStatus.OPEN && status != DisputeStatus.UNDER_REVIEW)
             throw new IllegalStateException("Dispute is not open for resolution");
         Objects.requireNonNull(now, "now");
-        if (now.isAfter(resolutionDeadline))
-            throw new IllegalStateException("Dispute resolution deadline has passed");
         return new CrowdSubmissionDispute(id, tenantId, submissionId, submissionRevision,
                 appellantPartyId, originalReviewerPartyId, reason, evidenceDocumentIds,
                 openedAt, resolutionDeadline, DisputeStatus.RESOLVED, adjudicator, decision, note, now);
