@@ -63,6 +63,23 @@ class DisputeApplicationServiceIntegrationTest {
     }
 
     @Test
+    void appellantCanWithdrawOpenAppealAndWithdrawalEventIsCommitted() {
+        UUID submissionId = seedRejectedSubmission();
+        var opened = disputes.open(submissionId, "Withdrawable appeal", List.of(),
+                NOW.plusSeconds(15)).await().indefinitely();
+
+        var withdrawn = disputes.withdraw(opened.id(), NOW.plusSeconds(45)).await().indefinitely();
+        assertEquals(DisputeStatus.WITHDRAWN, withdrawn.status());
+
+        var event = Panache.withSession(() -> outbox.find(
+                "tenantId = ?1 and aggregateId = ?2 and eventType = ?3",
+                TENANT.value(), opened.id(), "crowdsource.submission-dispute.withdrawn").firstResult())
+                .await().indefinitely().orElseThrow();
+        assertEquals("party-test-participant", event.payload.get("withdrawnByPartyId"));
+        assertEquals(NOW.plusSeconds(45).toString(), event.payload.get("withdrawnAt"));
+    }
+
+    @Test
     void duplicateActiveAppealIsRejected() {
         UUID submissionId = seedRejectedSubmission();
         disputes.open(submissionId, "Appeal one", List.of(), NOW.plusSeconds(10)).await().indefinitely();
