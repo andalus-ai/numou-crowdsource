@@ -22,13 +22,13 @@ Standalone Numou capability for campaign-based crowdsourcing, task participation
 - Participants can release their own CLAIMED assignment through the application service. Release is tenant-scoped, verifies the authenticated Party ID, locks the assignment row, and persists RELEASED in the caller's Foundation UnitOfWork. Repeated release is idempotent; SUBMITTED, COMPLETED, and EXPIRED assignments cannot be released. RELEASED assignments no longer consume capacity under the existing active-status index.
 
 ## PostgreSQL schema and adapters
-The numou-crowdsource-postgres-schema module packages Flyway-compatible migrations under db/migration. V1 defines tenant-composite primary/foreign keys, lifecycle checks, task capacity metadata, active-assignment uniqueness, tenant-scoped idempotency, submission evidence references, and a transactional outbox table. V2 adds durable worker leases and dead-letter state for outbox dispatch. V3 adds replay counters and the last replay operator/timestamp audit fields.
+The numou-crowdsource-postgres-schema module packages Flyway-compatible migrations under db/migration. V1 defines tenant-composite primary/foreign keys, lifecycle checks, task capacity metadata, active-assignment uniqueness, tenant-scoped idempotency, submission evidence references, and a transactional outbox table. V2 adds durable worker leases and dead-letter state for outbox dispatch. V3 adds replay counters and the last replay operator/timestamp audit fields. V4 adds append-only review-decision history. V5 adds immutable participant-content snapshots for every submitted revision, with tenant-composite foreign keys and unique revision numbering.
 
 Implemented Hibernate Reactive Panache adapters:
 - Campaign and task persistence use tenant-scoped composite keys.
 - Assignment claiming uses a transaction-scoped PostgreSQL advisory lock for tenant-wide idempotency, followed by a pessimistic task-row lock before capacity checks.
 - Assignment lifecycle changes can acquire a pessimistic lock on the tenant-composite assignment key before transition.
-- Submission persistence maps evidence Document IDs to JSONB references and uses the schema's tenant-composite key.
+- Submission persistence maps evidence Document IDs to JSONB references and uses the schema's tenant-composite key. Each initial submission and each incremented revision appends an immutable content snapshot; review-only state changes do not create duplicate snapshots.
 - Reward eligibility appends a versioned JSONB outbox event with a deterministic event ID and tenant-scoped idempotency key. Replays of the same approved submission are idempotent.
 - Outbox dispatch persistence claims due events for the trusted current tenant only, using PostgreSQL `FOR UPDATE SKIP LOCKED`, worker leases, lease-expiry recovery, tenant-scoped acknowledgements, retry scheduling, and dead-letter timestamps.
 - The framework-neutral `OutboxDispatchService` delivers sequentially outside database transactions, applies bounded exponential retry backoff (15 seconds to 6 hours), and dead-letters after 12 failed attempts. The host supplies `OutboxEventPublisher`; delivery is at-least-once, so consumers must deduplicate by stable event ID.
@@ -51,7 +51,8 @@ The adapters join the caller's Foundation UnitOfWork and do not create their own
 - A submission keeps one stable ID across revision attempts; `revisionNumber` begins at 1 and increments only on successful resubmission.
 - Review decisions are append-only in `crowd_submission_review`, uniquely keyed by tenant, submission, and revision. Each decision records reviewer Party ID, decision, feedback, and timestamp.
 - A `REVISION_REQUESTED` decision requires actionable feedback. The current submission returns to `SUBMITTED` only through the authenticated participant's resubmit use case; a reviewer cannot decide the same revision again before resubmission.
-- Resubmission replaces the evidence Document ID list and response text, clears current reviewer fields, updates `submittedAt`, and increments `revisionNumber`. Historical review rows preserve prior feedback and decision.
+- Every submitted revision has an immutable `crowd_submission_revision` snapshot containing its evidence Document IDs, response text, and submission timestamp. The current `crowd_submission` row remains the mutable lifecycle projection; prior content snapshots are never updated or deleted by resubmission.
+- Resubmission updates the current evidence Document ID list and response text, clears current reviewer fields, updates `submittedAt`, and increments `revisionNumber`. It appends the new content snapshot in the same Foundation UnitOfWork transaction. Historical review rows preserve prior feedback and decision, correlated by revision number.
 - Resubmission is rejected at or after the task `closesAt`. Evidence binaries remain owned by Document/Media.
 - The review-history insert and current submission update run in the same Foundation UnitOfWork transaction. A failed write must roll back both.
 - Approval continues to complete the participant assignment and append Finance-facing reward eligibility in the same transaction. Revision requests do not complete the assignment or trigger Finance events.
@@ -64,7 +65,7 @@ The adapters join the caller's Foundation UnitOfWork and do not create their own
 
 ## PostgreSQL integration verification
 The PostgreSQL adapter test suite includes Testcontainers-backed checks against PostgreSQL 16:
-- Flyway applies the packaged V1, V2, and V3 migrations, including dead-letter replay audit constraints.
+- Flyway applies the packaged V1–V5 migrations, including dead-letter replay audit constraints and immutable submission revision history.
 - Composite tenant foreign keys reject cross-tenant task-to-campaign references.
 - Active participant assignment and tenant-wide assignment idempotency constraints reject duplicates.
 - Reward eligibility outbox idempotency is unique per tenant.
