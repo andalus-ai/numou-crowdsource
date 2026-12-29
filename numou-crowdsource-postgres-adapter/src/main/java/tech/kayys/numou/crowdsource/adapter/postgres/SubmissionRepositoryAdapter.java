@@ -71,32 +71,28 @@ public class SubmissionRepositoryAdapter implements SubmissionRepository {
             if (!insert && submission.revisionNumber() < existing.revisionNumber)
                 return Uni.createFrom().failure(new IllegalStateException("Submission revision cannot move backwards"));
 
-            SubmissionEntity entity = existing;
+            SubmissionEntity target = existing == null ? new SubmissionEntity() : existing;
+            if (insert) target.key = key;
+            target.taskId = submission.taskId();
+            target.participantPartyId = submission.participantPartyId();
+            target.evidenceDocumentIds = submission.evidenceDocumentIds();
+            target.responseText = submission.responseText();
+            target.submittedAt = submission.submittedAt();
+            target.updatedAt = submission.updatedAt();
+            target.status = submission.status();
+            target.reviewNote = submission.reviewNote();
+            target.reviewerPartyId = submission.reviewerPartyId();
+            target.revisionNumber = submission.revisionNumber();
+
             if (insert) {
-                entity = new SubmissionEntity();
-                entity.key = key;
+                // Establish the parent row before inserting the snapshot's composite foreign key.
+                return repository.persist(target)
+                        .onItem().transformToUni(ignored -> appendRevision(submission))
+                        .replaceWith(submission);
             }
-            final SubmissionEntity target = entity;
-            Uni<Void> snapshot;
-            if (insert || submission.revisionNumber() > existing.revisionNumber) {
-                snapshot = appendRevision(submission);
-            } else {
-                snapshot = Uni.createFrom().voidItem();
-            }
-            return snapshot.onItem().transformToUni(ignored -> {
-                target.taskId = submission.taskId();
-                target.participantPartyId = submission.participantPartyId();
-                target.evidenceDocumentIds = submission.evidenceDocumentIds();
-                target.responseText = submission.responseText();
-                target.submittedAt = submission.submittedAt();
-                target.updatedAt = submission.updatedAt();
-                target.status = submission.status();
-                target.reviewNote = submission.reviewNote();
-                target.reviewerPartyId = submission.reviewerPartyId();
-                target.revisionNumber = submission.revisionNumber();
-                if (insert) return repository.persist(target).replaceWith(submission);
-                return Uni.createFrom().item(submission);
-            });
+            if (submission.revisionNumber() > existing.revisionNumber)
+                return appendRevision(submission).replaceWith(submission);
+            return Uni.createFrom().item(submission);
         });
     }
 
