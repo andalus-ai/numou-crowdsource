@@ -23,13 +23,18 @@ CREATE TABLE crowd_submission_dispute (
     CONSTRAINT ck_crowd_submission_dispute_evidence
         CHECK (jsonb_typeof(evidence_document_ids) = 'array'),
     CONSTRAINT ck_crowd_submission_dispute_deadline CHECK (resolution_deadline > opened_at),
+    CONSTRAINT ck_crowd_submission_dispute_required_text
+        CHECK (length(btrim(appellant_party_id)) > 0 AND length(btrim(original_reviewer_party_id)) > 0
+            AND length(btrim(reason)) > 0),
     CONSTRAINT ck_crowd_submission_dispute_status
         CHECK (status IN ('OPEN', 'RESOLVED', 'WITHDRAWN')),
     CONSTRAINT ck_crowd_submission_dispute_resolution
         CHECK (
             (status = 'RESOLVED' AND adjudicator_party_id IS NOT NULL
                 AND outcome IN ('UPHELD', 'OVERTURNED', 'REMANDED')
-                AND resolution_note IS NOT NULL AND resolved_at IS NOT NULL)
+                AND length(btrim(resolution_note)) > 0 AND resolved_at IS NOT NULL
+                AND adjudicator_party_id <> appellant_party_id
+                AND adjudicator_party_id <> original_reviewer_party_id)
             OR
             (status <> 'RESOLVED' AND adjudicator_party_id IS NULL
                 AND outcome IS NULL AND resolution_note IS NULL AND resolved_at IS NULL)
