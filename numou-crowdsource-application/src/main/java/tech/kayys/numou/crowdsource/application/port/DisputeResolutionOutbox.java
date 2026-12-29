@@ -1,0 +1,9 @@
+package tech.kayys.numou.crowdsource.application.port;
+
+import io.smallrye.mutiny.Uni;
+import java.time.Instant;
+import tech.kayys.numou.crowdsource.domain.CrowdSubmissionDispute;
+
+public interface DisputeResolutionOutbox {
+    Uni<Void> appendResolved(CrowdSubmissionDispute dispute, Instant occurredAt);
+}
