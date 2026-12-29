@@ -69,6 +69,8 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 - Do not add a test-only UnitOfWork that reimplements the production transaction boundary. The Quarkus composition tests must inject and exercise Core's actual PgUnitOfWork.
 - Party IDs must come from trusted identity context, not Foundation ActorId unless an explicit validated mapping contract exists.
 
+- Submission resubmission must preserve participant content as immutable revision snapshots. Persist the initial submission and each strictly incremented revision to `crowd_submission_revision` in the same Foundation UnitOfWork as the current submission projection. Review-only updates must not append another content revision. Enforce `(tenant_id, submission_id, revision_number)` uniqueness and tenant-composite foreign keys; never update/delete prior snapshots.
+- Resubmission must lock the tenant-scoped submission row before checking `REVISION_REQUESTED` and incrementing the revision number. The database uniqueness constraint remains the final concurrency guard. Keep review history correlated to the same revision number; do not treat the mutable current submission row as historical evidence.
 - Review decisions must load the submission through `findForReviewByTenantAndId` inside the active Foundation UnitOfWork. PostgreSQL must acquire a pessimistic write lock on the tenant-composite submission row before domain review validation; do not use an unlocked read followed by save for review decisions.
 - Keep optimistic `row_version` as a secondary stale-write safeguard even when the normal review path takes a pessimistic lock.
 
@@ -87,7 +89,7 @@ Test lifecycle invariants, tenant isolation, task-capacity races, duplicate comm
 
 ## Outbox delivery rules
 
-- Apply V2 before using dispatch leasing and V3 before using replay audit fields; V1 remains the transactional append schema.
+- Apply V2 before using dispatch leasing, V3 before using replay audit fields, V4 before review-history persistence, and V5 before immutable submission-revision snapshots; V1 remains the transactional append schema.
 - Resolve one tenant from the trusted Foundation execution context per dispatch invocation. Claim rows in a short UnitOfWork using both `tenant_id = :tenantId` and `FOR UPDATE SKIP LOCKED`, then persist a durable lease. A lease expires and can be reclaimed after worker failure. Do not add a global tenant sweep.
 - Never call an external broker/HTTP transport while holding the database transaction used to claim rows.
 - Acknowledge, retry, and dead-letter only when the supplied worker ID still owns the lease; include tenant ID in every state mutation.
