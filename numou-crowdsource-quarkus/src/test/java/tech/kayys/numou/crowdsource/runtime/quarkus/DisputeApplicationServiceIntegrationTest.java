@@ -35,6 +35,11 @@ class DisputeApplicationServiceIntegrationTest {
         assertEquals(DisputeStatus.OPEN, opened.status());
         assertEquals(2, opened.submissionRevision());
         assertEquals(List.of("document-appeal"), opened.evidenceDocumentIds());
+        var openedEvent = Panache.withSession(() -> outbox.find(
+                "tenantId = ?1 and aggregateId = ?2 and eventType = ?3",
+                TENANT.value(), opened.id(), "crowdsource.submission-dispute.opened").firstResult())
+                .await().indefinitely().orElseThrow();
+        assertEquals(opened.id().toString(), openedEvent.payload.get("disputeId"));
 
         var resolved = disputes.resolve(opened.id(), DisputeOutcome.OVERTURNED,
                 "Independent review confirms the evidence", NOW.plusSeconds(90)).await().indefinitely();
