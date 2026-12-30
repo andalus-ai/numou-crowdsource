@@ -9,7 +9,7 @@ Standalone Numou capability for campaign-based crowdsourcing, task participation
 - Repository ports retain explicit typed TenantId parameters. Persistence queries must include tenant predicates.
 
 ## Ownership boundaries
-- Crowdsource owns campaigns, task definitions, participation/assignment, submissions, review decisions, disputes (later slice), and reward eligibility references.
+- Crowdsource owns campaigns, task definitions, participation/assignment, submissions, review decisions, independent submission disputes and appeals, and reward eligibility references.
 - Party/Identity owns participant and campaign-owner identities. Persist Party IDs, not duplicate user profiles.
 - Document/Media owns uploaded evidence and attachments. Store document identifiers, not binary payloads.
 - Finance owns reward money, escrow/holds, payables, settlement, payout, refunds, and reconciliation. Crowdsource emits approved reward obligations/references; it does not implement a wallet or payment ledger.
@@ -22,7 +22,7 @@ Standalone Numou capability for campaign-based crowdsourcing, task participation
 - Participants can release their own CLAIMED assignment through the application service. Release is tenant-scoped, verifies the authenticated Party ID, locks the assignment row, and persists RELEASED in the caller's Foundation UnitOfWork. Repeated release is idempotent; SUBMITTED, COMPLETED, and EXPIRED assignments cannot be released. RELEASED assignments no longer consume capacity under the existing active-status index.
 
 ## PostgreSQL schema and adapters
-The numou-crowdsource-postgres-schema module packages Flyway-compatible migrations under db/migration. V1 defines tenant-composite primary/foreign keys, lifecycle checks, task capacity metadata, active-assignment uniqueness, tenant-scoped idempotency, submission evidence references, and a transactional outbox table. V2 adds durable worker leases and dead-letter state for outbox dispatch. V3 adds replay counters and the last replay operator/timestamp audit fields.
+The numou-crowdsource-postgres-schema module packages Flyway-compatible migrations under db/migration. V1 defines tenant-composite primary/foreign keys, lifecycle checks, task capacity metadata, active-assignment uniqueness, tenant-scoped idempotency, submission evidence references, and a transactional outbox table. V2 adds durable worker leases and dead-letter state for outbox dispatch. V3 adds replay counters and the last replay operator/timestamp audit fields. V6 adds tenant-scoped submission dispute records, appeal evidence references, filing/resolution deadlines, independent adjudicator outcomes, and active-appeal uniqueness. V7 aligns active dispute constraints with the `UNDER_REVIEW` state.
 
 Implemented Hibernate Reactive Panache adapters:
 - Campaign and task persistence use tenant-scoped composite keys.
@@ -56,15 +56,24 @@ The adapters join the caller's Foundation UnitOfWork and do not create their own
 - The review-history insert and current submission update run in the same Foundation UnitOfWork transaction. A failed write must roll back both.
 - Approval continues to complete the participant assignment and append Finance-facing reward eligibility in the same transaction. Revision requests do not complete the assignment or trigger Finance events.
 
+## Submission dispute and appeal lifecycle
+- Only the authenticated submitting participant may appeal a rejected submission. The appeal is bound to the exact rejected submission revision and records the original reviewer Party ID, reason, Document ID evidence references, filing timestamp, and host-policy deadlines.
+- Appeal filing and resolution deadlines are supplied by the host through `DisputePolicy`; Crowdsource does not hard-code jurisdictional or program-specific appeal windows.
+- Dispute adjudication uses a separate trusted `DisputeAdjudicatorContext`. The adjudicator must be different from both the appellant and original reviewer.
+- One active appeal per submission is enforced by locking the tenant-scoped submission row and a PostgreSQL partial unique index. Resolved disputes remain in history; a subsequent appeal may be opened as a new record.
+- Resolution outcomes are `UPHELD`, `OVERTURNED`, or `REMANDED`. The resolution and a versioned `crowdsource.submission-dispute.resolved` outbox event are committed in the same Foundation UnitOfWork.
+- The appellant may withdraw an appeal only while it remains unassigned and `OPEN`; withdrawal is persisted with a versioned outbox event in the same Foundation UnitOfWork.
+- Dispute resolution does not directly rewrite the original review decision, approve a submission, complete an assignment, or create a reward payable. The host workflow consumes the resolution event and coordinates any permitted follow-up. Finance remains the sole owner of reward obligations and settlement.
+
 ## Next slices
 1. Complete the participant assignment release/cancellation lifecycle (tracked separately).
-2. Add dispute/appeal lifecycle and moderation safeguards.
-3. Add worker observability and operational reporting.
+1. Add explicit dispute withdrawal/reopen policy and adjudication assignment/queue operations.
+2. Add worker observability and operational reporting.
 
 
 ## PostgreSQL integration verification
 The PostgreSQL adapter test suite includes Testcontainers-backed checks against PostgreSQL 16:
-- Flyway applies the packaged V1, V2, and V3 migrations, including dead-letter replay audit constraints.
+- Flyway applies the packaged V1–V7 migrations (V5 from the immutable submission revision-history change must be applied before V6), including dead-letter replay audit constraints and dispute schema constraints.
 - Composite tenant foreign keys reject cross-tenant task-to-campaign references.
 - Active participant assignment and tenant-wide assignment idempotency constraints reject duplicates.
 - Reward eligibility outbox idempotency is unique per tenant.
