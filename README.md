@@ -22,7 +22,7 @@ Standalone Numou capability for campaign-based crowdsourcing, task participation
 - Participants can release their own CLAIMED assignment through the application service. Release is tenant-scoped, verifies the authenticated Party ID, locks the assignment row, and persists RELEASED in the caller's Foundation UnitOfWork. Repeated release is idempotent; SUBMITTED, COMPLETED, and EXPIRED assignments cannot be released. RELEASED assignments no longer consume capacity under the existing active-status index.
 
 ## PostgreSQL schema and adapters
-The numou-crowdsource-postgres-schema module packages Flyway-compatible migrations under db/migration. V1 defines tenant-composite primary/foreign keys, lifecycle checks, task capacity metadata, active-assignment uniqueness, tenant-scoped idempotency, submission evidence references, and a transactional outbox table. V2 adds durable worker leases and dead-letter state for outbox dispatch. V3 adds replay counters and the last replay operator/timestamp audit fields. V6 adds tenant-scoped submission dispute records, appeal evidence references, filing/resolution deadlines, independent adjudicator outcomes, and active-appeal uniqueness.
+The numou-crowdsource-postgres-schema module packages Flyway-compatible migrations under db/migration. V1 defines tenant-composite primary/foreign keys, lifecycle checks, task capacity metadata, active-assignment uniqueness, tenant-scoped idempotency, submission evidence references, and a transactional outbox table. V2 adds durable worker leases and dead-letter state for outbox dispatch. V3 adds replay counters and the last replay operator/timestamp audit fields. V6 adds tenant-scoped submission dispute records, appeal evidence references, filing/resolution deadlines, independent adjudicator outcomes, and active-appeal uniqueness. V7 aligns active dispute constraints with the `UNDER_REVIEW` state.
 
 Implemented Hibernate Reactive Panache adapters:
 - Campaign and task persistence use tenant-scoped composite keys.
@@ -62,6 +62,7 @@ The adapters join the caller's Foundation UnitOfWork and do not create their own
 - Dispute adjudication uses a separate trusted `DisputeAdjudicatorContext`. The adjudicator must be different from both the appellant and original reviewer.
 - One active appeal per submission is enforced by locking the tenant-scoped submission row and a PostgreSQL partial unique index. Resolved disputes remain in history; a subsequent appeal may be opened as a new record.
 - Resolution outcomes are `UPHELD`, `OVERTURNED`, or `REMANDED`. The resolution and a versioned `crowdsource.submission-dispute.resolved` outbox event are committed in the same Foundation UnitOfWork.
+- The appellant may withdraw an appeal only while it remains unassigned and `OPEN`; withdrawal is persisted with a versioned outbox event in the same Foundation UnitOfWork.
 - Dispute resolution does not directly rewrite the original review decision, approve a submission, complete an assignment, or create a reward payable. The host workflow consumes the resolution event and coordinates any permitted follow-up. Finance remains the sole owner of reward obligations and settlement.
 
 ## Next slices
@@ -72,7 +73,7 @@ The adapters join the caller's Foundation UnitOfWork and do not create their own
 
 ## PostgreSQL integration verification
 The PostgreSQL adapter test suite includes Testcontainers-backed checks against PostgreSQL 16:
-- Flyway applies the packaged V1–V6 migrations (V5 from the immutable submission revision-history change must be applied before V6), including dead-letter replay audit constraints and dispute schema constraints.
+- Flyway applies the packaged V1–V7 migrations (V5 from the immutable submission revision-history change must be applied before V6), including dead-letter replay audit constraints and dispute schema constraints.
 - Composite tenant foreign keys reject cross-tenant task-to-campaign references.
 - Active participant assignment and tenant-wide assignment idempotency constraints reject duplicates.
 - Reward eligibility outbox idempotency is unique per tenant.

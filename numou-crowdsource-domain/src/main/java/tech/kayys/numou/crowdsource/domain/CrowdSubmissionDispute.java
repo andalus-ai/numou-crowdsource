@@ -47,6 +47,16 @@ public record CrowdSubmissionDispute(UUID id, TenantId tenantId, UUID submission
                 reason, evidence, now, deadline, DisputeStatus.OPEN, null, null, null, null);
     }
 
+    public CrowdSubmissionDispute withdraw(String participantPartyId) {
+        if (status != DisputeStatus.OPEN)
+            throw new IllegalStateException("Only an unassigned open dispute can be withdrawn");
+        if (!appellantPartyId.equals(required(participantPartyId, "participantPartyId")))
+            throw new SecurityException("Only the appellant may withdraw this dispute");
+        return new CrowdSubmissionDispute(id, tenantId, submissionId, submissionRevision,
+                appellantPartyId, originalReviewerPartyId, reason, evidenceDocumentIds,
+                openedAt, resolutionDeadline, DisputeStatus.WITHDRAWN, null, null, null, null);
+    }
+
     public CrowdSubmissionDispute resolve(String adjudicator, DisputeOutcome decision, String note, Instant now) {
         if (status != DisputeStatus.OPEN && status != DisputeStatus.UNDER_REVIEW)
             throw new IllegalStateException("Dispute is not open for resolution");
