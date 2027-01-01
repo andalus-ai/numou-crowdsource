@@ -186,88 +186,68 @@ class CrowdsourcePostgresSchemaTest {
         assertEquals("23514", auditPairViolation.getSQLState());
     }
     @Test
-    void submissionRevisionSnapshotsAreImmutableAndTenantScoped() throws Exception {
+    void disputeEnforcesTenantOwnershipAndOneActiveAppealPerSubmission() throws Exception {
         UUID campaignId = UUID.randomUUID();
         UUID taskId = UUID.randomUUID();
         UUID submissionId = UUID.randomUUID();
         insertCampaign(TENANT_A, campaignId);
         insertTask(TENANT_A, taskId, campaignId, 1);
-
         try (Connection connection = connection();
              PreparedStatement submission = connection.prepareStatement("""
                      INSERT INTO crowd_submission
                      (id, tenant_id, task_id, participant_party_id, evidence_document_ids,
-                      response_text, submitted_at, updated_at, status, revision_number)
-                     VALUES (?, ?, ?, 'party-revision', '["doc-v1"]'::jsonb,
-                             'first response', ?, ?, 'REVISION_REQUESTED', 1)
+                      response_text, submitted_at, updated_at, status, reviewer_party_id)
+                     VALUES (?, ?, ?, 'party-appellant', '["doc-submitted"]'::jsonb,
+                             'submission', ?, ?, 'REJECTED', 'party-reviewer')
                      """)) {
             submission.setObject(1, submissionId);
             submission.setObject(2, TENANT_A);
             submission.setObject(3, taskId);
             submission.setObject(4, NOW);
-            submission.setObject(5, NOW);
+            submission.setObject(5, NOW.plusSeconds(10));
             submission.executeUpdate();
         }
+        insertDispute(TENANT_A, UUID.randomUUID(), submissionId, "OPEN");
+        SQLException activeDuplicate = assertThrows(SQLException.class,
+                () -> insertDispute(TENANT_A, UUID.randomUUID(), submissionId, "OPEN"));
+        assertEquals("23505", activeDuplicate.getSQLState());
 
-        insertSubmissionRevision(TENANT_A, submissionId, 1, "[\"doc-v1\"]", "first response", NOW);
+        // Resolved disputes remain in history; a later appeal can be filed as a new record.
         try (Connection connection = connection();
-             PreparedStatement update = connection.prepareStatement("""
-                     UPDATE crowd_submission
-                        SET evidence_document_ids = '["doc-v2"]'::jsonb,
-                            response_text = 'revised response', revision_number = 2
-                      WHERE tenant_id = ? AND id = ?
-                     """)) {
-            update.setObject(1, TENANT_A);
-            update.setObject(2, submissionId);
-            assertEquals(1, update.executeUpdate());
-        }
-        insertSubmissionRevision(TENANT_A, submissionId, 2, "[\"doc-v2\"]", "revised response", NOW.plusSeconds(60));
-
-        try (Connection connection = connection();
-             PreparedStatement query = connection.prepareStatement("""
-                     SELECT revision_number, evidence_document_ids::text, response_text
-                       FROM crowd_submission_revision
+             PreparedStatement resolve = connection.prepareStatement("""
+                     UPDATE crowd_submission_dispute
+                        SET status = 'RESOLVED', adjudicator_party_id = 'party-independent',
+                            outcome = 'UPHELD', resolution_note = 'Decision upheld', resolved_at = ?
                       WHERE tenant_id = ? AND submission_id = ?
-                      ORDER BY revision_number
                      """)) {
-            query.setObject(1, TENANT_A);
-            query.setObject(2, submissionId);
-            try (var rows = query.executeQuery()) {
-                rows.next();
-                assertEquals(1, rows.getInt("revision_number"));
-                assertEquals("[\"doc-v1\"]", rows.getString("evidence_document_ids"));
-                assertEquals("first response", rows.getString("response_text"));
-                rows.next();
-                assertEquals(2, rows.getInt("revision_number"));
-                assertEquals("[\"doc-v2\"]", rows.getString("evidence_document_ids"));
-                assertEquals("revised response", rows.getString("response_text"));
-            }
+            resolve.setObject(1, NOW.plusSeconds(120));
+            resolve.setObject(2, TENANT_A);
+            resolve.setObject(3, submissionId);
+            assertEquals(1, resolve.executeUpdate());
         }
+        insertDispute(TENANT_A, UUID.randomUUID(), submissionId, "OPEN");
 
-        SQLException duplicateRevision = assertThrows(SQLException.class,
-                () -> insertSubmissionRevision(TENANT_A, submissionId, 2, "[\"doc-other\"]", "duplicate", NOW));
-        assertEquals("23505", duplicateRevision.getSQLState());
-
-        SQLException crossTenantReference = assertThrows(SQLException.class,
-                () -> insertSubmissionRevision(TENANT_B, submissionId, 1, "[\"doc-x\"]", "wrong tenant", NOW));
-        assertEquals("23503", crossTenantReference.getSQLState());
+        SQLException crossTenant = assertThrows(SQLException.class,
+                () -> insertDispute(TENANT_B, UUID.randomUUID(), submissionId, "OPEN"));
+        assertEquals("23503", crossTenant.getSQLState());
     }
 
-    private static void insertSubmissionRevision(UUID tenant, UUID submissionId, int revision,
-            String evidenceJson, String response, Instant submittedAt) throws SQLException {
+    private static void insertDispute(UUID tenant, UUID id, UUID submissionId, String status) throws SQLException {
         try (Connection connection = connection();
              PreparedStatement statement = connection.prepareStatement("""
-                     INSERT INTO crowd_submission_revision
-                     (id, tenant_id, submission_id, revision_number, evidence_document_ids, response_text, submitted_at)
-                     VALUES (?, ?, ?, ?, ?::jsonb, ?, ?)
+                     INSERT INTO crowd_submission_dispute
+                     (id, tenant_id, submission_id, submission_revision, appellant_party_id,
+                      original_reviewer_party_id, reason, evidence_document_ids, opened_at,
+                      resolution_deadline, status)
+                     VALUES (?, ?, ?, 1, 'party-appellant', 'party-reviewer',
+                             'Appeal reason', '["doc-appeal"]'::jsonb, ?, ?, ?)
                      """)) {
-            statement.setObject(1, UUID.randomUUID());
+            statement.setObject(1, id);
             statement.setObject(2, tenant);
             statement.setObject(3, submissionId);
-            statement.setInt(4, revision);
-            statement.setString(5, evidenceJson);
-            statement.setString(6, response);
-            statement.setObject(7, submittedAt);
+            statement.setObject(4, NOW.plusSeconds(20));
+            statement.setObject(5, NOW.plusSeconds(3600));
+            statement.setString(6, status);
             statement.executeUpdate();
         }
     }
