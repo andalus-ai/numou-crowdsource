@@ -3,11 +3,13 @@ package tech.kayys.numou.crowdsource.adapter.postgres;
 import io.quarkus.hibernate.reactive.panache.Panache;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.hibernate.LockMode;
 import tech.kayys.numou.crowdsource.application.port.SubmissionRepository;
 import tech.kayys.numou.crowdsource.domain.CrowdSubmission;
+import tech.kayys.numou.crowdsource.domain.CrowdSubmissionRevision;
 import tech.kayys.numou.crowdsource.domain.CrowdSubmissionReview;
 import tech.kayys.numou.foundation.domain.tenant.TenantId;
 
@@ -34,6 +36,20 @@ public class SubmissionRepositoryAdapter implements SubmissionRepository {
     }
 
     @Override
+    public Uni<List<CrowdSubmissionRevision>> findRevisionHistory(TenantId tenantId, UUID submissionId) {
+        return Panache.getSession().onItem().transformToUni(session ->
+                session.createQuery("""
+                        from SubmissionRevisionEntity r
+                         where r.tenantId = :tenantId and r.submissionId = :submissionId
+                         order by r.revisionNumber asc
+                        """, SubmissionRevisionEntity.class)
+                        .setParameter("tenantId", tenantId.value())
+                        .setParameter("submissionId", submissionId)
+                        .getResultList())
+                .onItem().transform(rows -> rows.stream().map(SubmissionRepositoryAdapter::toDomain).toList());
+    }
+
+    @Override
     public Uni<Void> appendReviewHistory(CrowdSubmissionReview review) {
         SubmissionReviewEntity entity = new SubmissionReviewEntity();
         entity.id = review.id();
@@ -50,25 +66,46 @@ public class SubmissionRepositoryAdapter implements SubmissionRepository {
     @Override
     public Uni<CrowdSubmission> save(CrowdSubmission submission) {
         TenantScopedId key = key(submission.tenantId(), submission.id());
-        return repository.findById(key).onItem().transformToUni(entity -> {
-            boolean insert = entity == null;
+        return repository.findById(key).onItem().transformToUni(existing -> {
+            boolean insert = existing == null;
+            if (!insert && submission.revisionNumber() < existing.revisionNumber)
+                return Uni.createFrom().failure(new IllegalStateException("Submission revision cannot move backwards"));
+
+            SubmissionEntity target = existing == null ? new SubmissionEntity() : existing;
+            if (insert) target.key = key;
+            target.taskId = submission.taskId();
+            target.participantPartyId = submission.participantPartyId();
+            target.evidenceDocumentIds = submission.evidenceDocumentIds();
+            target.responseText = submission.responseText();
+            target.submittedAt = submission.submittedAt();
+            target.updatedAt = submission.updatedAt();
+            target.status = submission.status();
+            target.reviewNote = submission.reviewNote();
+            target.reviewerPartyId = submission.reviewerPartyId();
+            target.revisionNumber = submission.revisionNumber();
+
             if (insert) {
-                entity = new SubmissionEntity();
-                entity.key = key;
+                // Establish the parent row before inserting the snapshot's composite foreign key.
+                return repository.persist(target)
+                        .onItem().transformToUni(ignored -> appendRevision(submission))
+                        .replaceWith(submission);
             }
-            entity.taskId = submission.taskId();
-            entity.participantPartyId = submission.participantPartyId();
-            entity.evidenceDocumentIds = submission.evidenceDocumentIds();
-            entity.responseText = submission.responseText();
-            entity.submittedAt = submission.submittedAt();
-            entity.updatedAt = submission.updatedAt();
-            entity.status = submission.status();
-            entity.reviewNote = submission.reviewNote();
-            entity.reviewerPartyId = submission.reviewerPartyId();
-            entity.revisionNumber = submission.revisionNumber();
-            if (insert) return repository.persist(entity).replaceWith(submission);
+            if (submission.revisionNumber() > existing.revisionNumber)
+                return appendRevision(submission).replaceWith(submission);
             return Uni.createFrom().item(submission);
         });
+    }
+
+    private Uni<Void> appendRevision(CrowdSubmission submission) {
+        SubmissionRevisionEntity revision = new SubmissionRevisionEntity();
+        revision.id = UUID.randomUUID();
+        revision.tenantId = submission.tenantId().value();
+        revision.submissionId = submission.id();
+        revision.revisionNumber = submission.revisionNumber();
+        revision.evidenceDocumentIds = submission.evidenceDocumentIds();
+        revision.responseText = submission.responseText();
+        revision.submittedAt = submission.submittedAt();
+        return Panache.getSession().onItem().transformToUni(session -> session.persist(revision));
     }
 
     private static TenantScopedId key(TenantId tenantId, UUID id) {
@@ -80,5 +117,10 @@ public class SubmissionRepositoryAdapter implements SubmissionRepository {
                 entity.participantPartyId, entity.evidenceDocumentIds, entity.responseText,
                 entity.submittedAt, entity.updatedAt, entity.status, entity.reviewNote,
                 entity.reviewerPartyId, entity.revisionNumber);
+    }
+
+    private static CrowdSubmissionRevision toDomain(SubmissionRevisionEntity entity) {
+        return new CrowdSubmissionRevision(entity.id, TenantId.of(entity.tenantId), entity.submissionId,
+                entity.revisionNumber, entity.evidenceDocumentIds, entity.responseText, entity.submittedAt);
     }
 }

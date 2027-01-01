@@ -28,6 +28,7 @@ import tech.kayys.numou.crowdsource.application.SubmissionApplicationService;
 import tech.kayys.numou.crowdsource.domain.AssignmentStatus;
 import tech.kayys.numou.crowdsource.domain.CampaignStatus;
 import tech.kayys.numou.crowdsource.domain.CrowdSubmission;
+import tech.kayys.numou.crowdsource.domain.CrowdSubmissionRevision;
 import tech.kayys.numou.crowdsource.domain.CrowdTaskAssignment;
 import tech.kayys.numou.crowdsource.domain.SubmissionStatus;
 import tech.kayys.numou.crowdsource.domain.TaskStatus;
@@ -138,6 +139,41 @@ class SubmissionApplicationServiceIntegrationTest {
         assertEquals(1, history.get(0).revisionNumber);
         assertEquals(SubmissionStatus.REVISION_REQUESTED, history.get(0).decision);
         assertEquals("Attach a signed field report", history.get(0).feedback);
+
+        List<CrowdSubmissionRevision> revisions = Panache.withSession(() ->
+                submissionRepository.findRevisionHistory(TENANT, fixture.submissionId()))
+                .await().indefinitely();
+        assertEquals(2, revisions.size());
+        assertEquals(1, revisions.get(0).revisionNumber());
+        assertEquals(List.of("document-test-evidence"), revisions.get(0).evidenceDocumentIds());
+        assertEquals("field evidence", revisions.get(0).responseText());
+        assertEquals(2, revisions.get(1).revisionNumber());
+        assertEquals(List.of("document-revised-evidence"), revisions.get(1).evidenceDocumentIds());
+        assertEquals("Updated field report", revisions.get(1).responseText());
+    }
+
+    @Test
+    void concurrentResubmissionsCreateExactlyOneNextRevision() {
+        Fixture fixture = seedSubmittedWork();
+        submissions.review(fixture.submissionId(), SubmissionStatus.REVISION_REQUESTED,
+                "Please revise", NOW.plusSeconds(30)).await().indefinitely();
+
+        Uni<String> first = submissions.resubmit(fixture.submissionId(),
+                List.of("document-revision-a"), "revision A", NOW.plusSeconds(60))
+                .onItem().transform(ignored -> "saved").onFailure().recoverWithItem("conflict");
+        Uni<String> second = submissions.resubmit(fixture.submissionId(),
+                List.of("document-revision-b"), "revision B", NOW.plusSeconds(60))
+                .onItem().transform(ignored -> "saved").onFailure().recoverWithItem("conflict");
+        Tuple2<String, String> outcomes = Uni.combine().all().unis(first, second).asTuple().await().indefinitely();
+        assertEquals(1L, List.of(outcomes.getItem1(), outcomes.getItem2()).stream()
+                .filter("saved"::equals).count());
+
+        List<CrowdSubmissionRevision> revisions = Panache.withSession(() ->
+                submissionRepository.findRevisionHistory(TENANT, fixture.submissionId()))
+                .await().indefinitely();
+        assertEquals(2, revisions.size());
+        assertEquals(1, revisions.get(0).revisionNumber());
+        assertEquals(2, revisions.get(1).revisionNumber());
     }
 
     @Test

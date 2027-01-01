@@ -28,7 +28,7 @@ Implemented Hibernate Reactive Panache adapters:
 - Campaign and task persistence use tenant-scoped composite keys.
 - Assignment claiming uses a transaction-scoped PostgreSQL advisory lock for tenant-wide idempotency, followed by a pessimistic task-row lock before capacity checks.
 - Assignment lifecycle changes can acquire a pessimistic lock on the tenant-composite assignment key before transition.
-- Submission persistence maps evidence Document IDs to JSONB references and uses the schema's tenant-composite key.
+- Submission persistence maps evidence Document IDs to JSONB references and uses the schema's tenant-composite key. Each initial submission and each incremented revision appends an immutable content snapshot; review-only state changes do not create duplicate snapshots.
 - Reward eligibility appends a versioned JSONB outbox event with a deterministic event ID and tenant-scoped idempotency key. Replays of the same approved submission are idempotent.
 - Outbox dispatch persistence claims due events for the trusted current tenant only, using PostgreSQL `FOR UPDATE SKIP LOCKED`, worker leases, lease-expiry recovery, tenant-scoped acknowledgements, retry scheduling, and dead-letter timestamps.
 - The framework-neutral `OutboxDispatchService` delivers sequentially outside database transactions, applies bounded exponential retry backoff (15 seconds to 6 hours), and dead-letters after 12 failed attempts. The host supplies `OutboxEventPublisher`; delivery is at-least-once, so consumers must deduplicate by stable event ID.
@@ -51,7 +51,8 @@ The adapters join the caller's Foundation UnitOfWork and do not create their own
 - A submission keeps one stable ID across revision attempts; `revisionNumber` begins at 1 and increments only on successful resubmission.
 - Review decisions are append-only in `crowd_submission_review`, uniquely keyed by tenant, submission, and revision. Each decision records reviewer Party ID, decision, feedback, and timestamp.
 - A `REVISION_REQUESTED` decision requires actionable feedback. The current submission returns to `SUBMITTED` only through the authenticated participant's resubmit use case; a reviewer cannot decide the same revision again before resubmission.
-- Resubmission replaces the evidence Document ID list and response text, clears current reviewer fields, updates `submittedAt`, and increments `revisionNumber`. Historical review rows preserve prior feedback and decision.
+- Every submitted revision has an immutable `crowd_submission_revision` snapshot containing its evidence Document IDs, response text, and submission timestamp. The current `crowd_submission` row remains the mutable lifecycle projection; prior content snapshots are never updated or deleted by resubmission.
+- Resubmission updates the current evidence Document ID list and response text, clears current reviewer fields, updates `submittedAt`, and increments `revisionNumber`. It appends the new content snapshot in the same Foundation UnitOfWork transaction. Historical review rows preserve prior feedback and decision, correlated by revision number.
 - Resubmission is rejected at or after the task `closesAt`. Evidence binaries remain owned by Document/Media.
 - The review-history insert and current submission update run in the same Foundation UnitOfWork transaction. A failed write must roll back both.
 - Approval continues to complete the participant assignment and append Finance-facing reward eligibility in the same transaction. Revision requests do not complete the assignment or trigger Finance events.
@@ -88,7 +89,7 @@ mvn -pl numou-crowdsource-quarkus -am test
 The schema suite is configured to skip when Docker is unavailable. A separate Quarkus test resource boots PostgreSQL, applies the same Flyway migration, and starts the Hibernate Reactive application against that database. The adapter tests cover submission JSONB round-tripping, tenant-scoped reads, idempotent reward-outbox JSONB persistence, outbox lease exclusivity and expired-lease recovery, submission review persistence, concurrent capacity-one claims, concurrent retries using one idempotency key, and rollback of assignment/submission writes when the outbox rejects a conflicting event. The rollback test in this module exercises the persistence transaction boundary directly. The Quarkus composition module separately exercises approval commit, outbox-conflict rollback, and competing review decisions through the actual SubmissionApplicationService and Core PgUnitOfWork.
 ## Remaining quality gates and next slices
 - Tenant-scoped outbox dispatch, dead-letter inspection/replay, and replay audit tests have been added; Maven compilation and PostgreSQL execution remain quality gates. Maven compilation and live database tests have not yet been run for these Quarkus adapter tests; do not treat the adapter as production-verified.
-- Resubmission after revision, explicit participant release/cancellation, and dispute/appeal lifecycle remain future slices.
+- Explicit participant release/cancellation and dispute/appeal lifecycle remain future slices.
 
 
 ## Application-service review integration gate
